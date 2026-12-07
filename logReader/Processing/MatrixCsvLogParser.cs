@@ -9,7 +9,6 @@ namespace logReader.Processing
     // Табличный CSV: перед строкой CAN ID может быть шапка, в данных время слева и hex-payload в ячейках.
     internal static class MatrixCsvLogParser
     {
-        public const int RowPeriodMs = 20;
         private const int ProbeLineLimit = 512;
 
         public static bool LooksLikeMatrixCsv(string path, Encoding? encoding = null, CancellationToken cancellationToken = default)
@@ -158,38 +157,4 @@ namespace logReader.Processing
                 time.Milliseconds);
     }
 
-    // В колонке времени — HH:mm:ss или HH:mm:ss.fff; при одинаковом токене наращиваем +20 мс.
-    internal sealed class MatrixCsvTimeTracker
-    {
-        private string _lastTimeCell = "";
-        private int _rowOffset;
-        private TimeSpan _lastBaseTime;
-
-        public bool TryAdvance(string timeCell, out TimeSpan absolute)
-        {
-            if (!MatrixCsvLogParser.TryParseTimeCell(timeCell, out TimeSpan baseTime))
-            {
-                absolute = default;
-                return false;
-            }
-
-            string key = timeCell.Trim();
-            if (!string.Equals(key, _lastTimeCell, StringComparison.Ordinal))
-            {
-                _lastTimeCell = key;
-                _lastBaseTime = baseTime;
-                _rowOffset = 0;
-            }
-            else
-            {
-                _rowOffset++;
-            }
-
-            // Если в файле уже есть миллисекунды — берём их; +20 мс только при полном дубле токена.
-            absolute = _rowOffset == 0
-                ? baseTime
-                : _lastBaseTime.Add(TimeSpan.FromMilliseconds(_rowOffset * MatrixCsvLogParser.RowPeriodMs));
-            return true;
-        }
-    }
 }

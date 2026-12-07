@@ -43,7 +43,7 @@ namespace logReader.Processing
             using var writer = new StepOutputWriter(outputPath, settings.Format, columns, settings.IncludeDeviceIdHeaderRow,
                 settings.IncludeDtc, settings.AutoIncludeDtc, settings.DtcDisplayFormat, context);
             var dtc = settings.CollectDtc ? new DtcRowCollector(settings.DtcTimeoutMs) : null;
-            var dtcTime = settings.CollectDtc ? new MatrixCsvTimeTracker() : null;
+            var dtcTime = settings.CollectDtc ? new StepTimeTracker() : null;
             double currentTimeMs = 0;
 
             int currentStep = 0;
@@ -130,6 +130,23 @@ namespace logReader.Processing
             context.ReportProgress(1);
             context.Log("Обработка завершена.");
             return ProcessingResult.Ok(outputPath, writer.RowsWritten);
+        }
+
+        // Legacy CSV сохраняет прежний расчёт времени DTC для повторяющихся шагов.
+        private sealed class StepTimeTracker
+        {
+            private string _previousTimeCell = "";
+            private int _repeatedSteps;
+
+            public bool TryAdvance(string timeCell, out TimeSpan time)
+            {
+                if (!TimeOfDayParse.TryParse(timeCell, out time)) return false;
+                string key = timeCell.Trim();
+                _repeatedSteps = key == _previousTimeCell ? _repeatedSteps + 1 : 0;
+                _previousTimeCell = key;
+                time = time.Add(TimeSpan.FromMilliseconds(_repeatedSteps * 20));
+                return true;
+            }
         }
 
         internal static List<CompositeDevice> ActiveCompositeBlocks(CompositeRuntime? composites, OutputFilter filter, ISet<string> seenIds)

@@ -55,7 +55,7 @@ public class CompatibilityRegressionTests
             "10:00:00;3000000000000000;\n");
         string output = dir.File("result.csv");
         Assert.True(new LogProcessingService().ProcessSingleFile(input, output, Devices(dir),
-            new OutputSettings(), new ProcessingContext()).Success);
+            new OutputSettings { MatrixCsvPeriodMs = 20 }, new ProcessingContext()).Success);
         Assert.Equal(new[] { "Шаг;Время;A1;B1", "1;10:00:00.000;16;32", "2;10:00:00.020;16;32", "3;10:00:00.040;48;32" },
             File.ReadAllLines(output));
     }

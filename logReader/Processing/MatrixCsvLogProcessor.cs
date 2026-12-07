@@ -28,7 +28,7 @@ namespace logReader.Processing
 
             var deviceByID = CanId.IndexDevices(devices, allowUntypedIds: true);
 
-            var inputs = new List<(string Path, Encoding Encoding, IReadOnlyList<MatrixCsvColumn> Columns)>();
+            var inputs = new List<(string Path, Encoding Encoding, IReadOnlyList<MatrixCsvColumn> Columns, int? PeriodMs)>();
             var preamble = new List<string>();
             var seenIDs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var scanContext = new ProcessingContext(cancellationToken: context.CancellationToken);
@@ -46,7 +46,7 @@ namespace logReader.Processing
                     Encoding encoding = LogFileEncoding.Detect(csvPath);
                     using var lines = LogFileReader.ReadLines(csvPath, encoding, scanContext).GetEnumerator();
                     var inputPreamble = new List<string>();
-                    var header = MatrixCsvLogParser.FindHeader(lines, inputPreamble);
+                    var header = MatrixCsvLogParser.FindHeader(lines, inputPreamble, cancellationToken: context.CancellationToken);
                     if (header == null)
                     {
                         context.Log($"В файле «{Path.GetFileName(csvPath)}» не найдена строка с CAN ID (;ID1;ID2;...).");
@@ -55,7 +55,9 @@ namespace logReader.Processing
 
                     foreach (var column in header.Columns)
                         seenIDs.Add(column.Id);
-                    inputs.Add((csvPath, encoding, header.Columns));
+                    var period = MatrixCsvTiming.ResolvePeriod(settings.MatrixCsvPeriodMs,
+                        MatrixCsvLogParser.ReadDataLines(lines, header), context.CancellationToken);
+                    inputs.Add((csvPath, encoding, header.Columns, period));
                     preamble.AddRange(inputPreamble);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -83,32 +85,30 @@ namespace logReader.Processing
             {
                 for (int f = 0; f < inputs.Count; f++)
                 {
-                    var (csvPath, encoding, columns) = inputs[f];
+                    var (csvPath, encoding, columns, period) = inputs[f];
+                    string fileName = Path.GetFileName(csvPath);
                     if (inputs.Count > 1)
-                        context.Log($"--- {Path.GetFileName(csvPath)} ---");
+                        context.Log($"--- {fileName} ---");
+                    if (period is int stepMs)
+                        context.Log($"Шаг записи CSV «{fileName}»: {stepMs} мс ({(settings.MatrixCsvPeriodMs.HasValue ? "задан вручную" : "определён автоматически")}).");
 
                     DeviceFiles.ResetState(devices);
                     composites?.Reset();
 
-                    var timeTracker = new MatrixCsvTimeTracker();
                     var dtc = settings.CollectDtc ? new DtcRowCollector(settings.DtcTimeoutMs) : null;
-                    var fileContext = context.Slice((double)f / inputs.Count, 1.0 / inputs.Count, Path.GetFileName(csvPath));
+                    var fileContext = context.Slice((double)f / inputs.Count, 1.0 / inputs.Count, fileName);
                     using var lines = LogFileReader.ReadLines(csvPath, encoding, fileContext).GetEnumerator();
-                    var header = MatrixCsvLogParser.FindHeader(lines);
+                    var header = MatrixCsvLogParser.FindHeader(lines, cancellationToken: context.CancellationToken);
                     if (header == null || !columns.SequenceEqual(header.Columns))
                         return context.Fail($"Строка с CAN ID в файле «{Path.GetFileName(csvPath)}» изменилась во время обработки.");
 
-                    foreach (string line in MatrixCsvLogParser.ReadDataLines(lines, header))
+                    var rows = MatrixCsvTiming.ReadRows(MatrixCsvLogParser.ReadDataLines(lines, header), period,
+                        message => context.Log($"Предупреждение ({fileName}): {message}"), context.CancellationToken);
+                    foreach (var row in rows)
                     {
-                        if (string.IsNullOrWhiteSpace(line)) continue;
-
-                        string[] parts = line.Split(';');
-                        if (parts.Length < 2) continue;
-                        if (!timeTracker.TryAdvance(parts[0], out TimeSpan absoluteTime))
-                            continue;
-
+                        string[] parts = row.Line.Split(';');
                         step++;
-                        string timeText = MatrixCsvLogParser.FormatTimeWithMs(absoluteTime);
+                        string timeText = MatrixCsvLogParser.FormatTimeWithMs(row.Time);
 
                         foreach (var column in columns)
                         {
@@ -135,7 +135,7 @@ namespace logReader.Processing
                         foreach (var block in activeBlocks)
                             block.Decode();
 
-                        writer.WriteRow(step, timeText, dtc?.Finish(absoluteTime.TotalMilliseconds));
+                        writer.WriteRow(step, timeText, dtc?.Finish(row.Time.TotalMilliseconds));
                     }
                 }
 

@@ -70,6 +70,7 @@ namespace logReader.Processing
         internal string? CompositesSourcePath { get; init; }
         public CompositeRuntime? Composites { get; init; }
         public bool IncludeDeviceIdHeaderRow { get; init; }
+        public int? MatrixCsvPeriodMs { get; init; }
         public bool IncludeDtc { get; init; }
         public bool AutoIncludeDtc { get; init; } = true;
         public DtcDisplayFormat DtcDisplayFormat { get; init; } = DtcDisplayFormat.Compact;

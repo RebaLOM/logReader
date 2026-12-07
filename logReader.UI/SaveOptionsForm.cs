@@ -7,6 +7,8 @@ namespace logReader.UI
         private readonly CheckedListBox _formatsList;
         private readonly Label _formatsHint;
         private readonly Panel _dstPanel;
+        private readonly Panel _matrixPeriodPanel;
+        private readonly MatrixCsvPeriodPicker _matrixPeriodPicker;
         private readonly NumericUpDown _numBlockPeriod;
         private readonly NumericUpDown _numBlockStart;
         private readonly CheckBox _chkIncludeDeviceIdRow;
@@ -21,6 +23,7 @@ namespace logReader.UI
         internal bool IncludeDeviceIdHeaderRow { get; private set; }
         internal DtcInclusionMode DtcInclusion { get; private set; }
         internal double DtcTimeoutMs { get; private set; } = 2000;
+        internal int? MatrixCsvPeriodMs { get; private set; }
 
         internal SaveOptionsForm(
             OutputFormat currentFormat,
@@ -30,12 +33,14 @@ namespace logReader.UI
             LogFormatKind currentFolderFormats,
             bool includeDeviceIdHeaderRow = false,
             DtcInclusionMode dtcInclusion = DtcInclusionMode.Auto,
-            double dtcTimeoutMs = 2000)
+            double dtcTimeoutMs = 2000,
+            int? matrixCsvPeriodMs = null)
         {
             SelectedDstConnectOptions = CloneDstOptions(currentDstOptions);
             IncludeDeviceIdHeaderRow = includeDeviceIdHeaderRow;
             DtcInclusion = Enum.IsDefined(dtcInclusion) ? dtcInclusion : DtcInclusionMode.Auto;
             DtcTimeoutMs = double.IsFinite(dtcTimeoutMs) && dtcTimeoutMs > 0 ? dtcTimeoutMs : 2000;
+            MatrixCsvPeriodMs = matrixCsvPeriodMs;
             Text = "Параметры сохранения";
             FormBorderStyle = FormBorderStyle.Sizable;
             StartPosition = FormStartPosition.CenterParent;
@@ -105,9 +110,17 @@ namespace logReader.UI
             dstContent.Controls.Add(_numBlockStart, 1, 1);
             dstContent.Controls.Add(new Label { Text = "Message Number в TRC; 0 — автоматически", Dock = DockStyle.Fill, Tag = "muted", TextAlign = ContentAlignment.MiddleLeft }, 2, 1);
             _dstPanel = DialogLayout.Section("CSV ДСТ Коннект / границы блоков", dstContent);
-            _dstPanel.Height = 126;
-            _dstPanel.Dock = DockStyle.Top;
-            _dstPanel.Margin = new Padding(0, 0, 12, 14);
+            _matrixPeriodPicker = new MatrixCsvPeriodPicker(matrixCsvPeriodMs) { Dock = DockStyle.Top };
+            _matrixPeriodPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18, 12, 18, 8), Tag = "surface" };
+            _matrixPeriodPanel.Controls.Add(new Label
+            {
+                Text = "Для матричных CSV с временем, записанным до секунд.",
+                Dock = DockStyle.Top, Height = 24, Tag = "muted"
+            });
+            _matrixPeriodPanel.Controls.Add(_matrixPeriodPicker);
+            var inputOptions = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 12, 14), Tag = "background" };
+            inputOptions.Controls.Add(_dstPanel);
+            inputOptions.Controls.Add(_matrixPeriodPanel);
 
             _comboDtcInclusion = new ComboBox
             {
@@ -178,7 +191,7 @@ namespace logReader.UI
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, 220));
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, 220));
             body.Controls.Add(topCards, 0, 0);
-            body.Controls.Add(_dstPanel, 0, 1);
+            body.Controls.Add(inputOptions, 0, 1);
             body.Controls.Add(dtcSection, 0, 2);
             body.Controls.Add(DialogLayout.Section("Форматы в папке", formatsContent, compact: true), 0, 3);
 
@@ -206,8 +219,7 @@ namespace logReader.UI
                 try
                 {
                     body.RowStyles[1].Height = _comboOutputFormat.SelectedIndex == 2
-                        ? LogicalToDeviceUnits(140) : 0;
-                    if (_comboOutputFormat.SelectedIndex == 2) _dstPanel.Height = LogicalToDeviceUnits(126);
+                        ? LogicalToDeviceUnits(140) : LogicalToDeviceUnits(90);
                     int height = body.Padding.Vertical + (int)Math.Ceiling(body.RowStyles.Cast<RowStyle>().Sum(row => row.Height));
                     // Let the scroll panel move this fixed-size child. AutoSize
                     // constraints and a right anchor can cancel native scrolling
@@ -247,7 +259,9 @@ namespace logReader.UI
 
         private void UpdateDstPanelVisibility()
         {
-            _dstPanel.Visible = _comboOutputFormat.SelectedIndex == 2;
+            bool dstFormat = _comboOutputFormat.SelectedIndex == 2;
+            _dstPanel.Visible = dstFormat;
+            _matrixPeriodPanel.Visible = !dstFormat;
         }
 
         private static DstConnectOptions CloneDstOptions(DstConnectOptions src)
@@ -474,6 +488,7 @@ namespace logReader.UI
             IncludeDeviceIdHeaderRow = _chkIncludeDeviceIdRow.Checked;
             DtcInclusion = (DtcInclusionMode)_comboDtcInclusion.SelectedIndex;
             DtcTimeoutMs = (double)_numDtcTimeout.Value * 1000;
+            MatrixCsvPeriodMs = _matrixPeriodPicker.PeriodMs;
             if (_formatsList.Enabled) SelectedFolderFormats = GetFormatsSelectionFromList();
         }
     }

@@ -44,6 +44,15 @@ public sealed class DialogViewportTests
         outputFormat.SelectedIndex = 1;
         Pump(form);
         Assert.False(Field<Panel>(form, "_dstPanel").Visible);
+        var period = Assert.IsType<ComboBox>(form.Controls.Find("matrixCsvPeriodMode", true).Single());
+        Assert.Equal(0, period.SelectedIndex);
+        period.SelectedIndex = 3;
+        var custom = Assert.IsType<NumericUpDown>(form.Controls.Find("matrixCsvCustomPeriod", true).Single());
+        Assert.True(custom.Focus());
+        scroll.ScrollControlIntoView(custom);
+        Pump(form);
+        AssertVisible(form, period);
+        AssertVisible(form, custom);
         Assert.True(body.Height < expandedHeight, "Hiding DST options must remove their space from the scroll body.");
         var formats = Field<CheckedListBox>(form, "_formatsList");
         Assert.True(formats.Focus());

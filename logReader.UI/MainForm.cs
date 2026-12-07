@@ -111,7 +111,8 @@ namespace logReader.UI
                 _saveOptions.FolderFormatFilter,
                 _saveOptions.IncludeDeviceIdHeaderRow,
                 _displaySettings.DtcInclusion,
-                _saveOptions.DtcTimeoutMs) { Icon = Icon };
+                _saveOptions.DtcTimeoutMs,
+                _displaySettings.MatrixCsvPeriodMs) { Icon = Icon };
             if (dlg.ShowDialog(this) != DialogResult.OK)
                 return;
 
@@ -120,7 +121,7 @@ namespace logReader.UI
 
         private void ApplySaveOptions(SaveOptionsForm dlg)
         {
-            if (!ApplyDisplaySettings(_displaySettings with { DtcInclusion = dlg.DtcInclusion }))
+            if (!ApplyDisplaySettings(_displaySettings with { DtcInclusion = dlg.DtcInclusion, MatrixCsvPeriodMs = dlg.MatrixCsvPeriodMs }))
                 return;
 
             _saveOptions.OutputFormat = dlg.SelectedOutputFormat;
@@ -384,8 +385,10 @@ namespace logReader.UI
             }
 
             using var dialog = _selectedLogFiles.Length == 0
-                ? new DtcDiagnosticsForm(path, _saveOptions.DtcTimeoutMs, displayFormat: _displaySettings.DtcFormat)
-                : new DtcDiagnosticsForm(_selectedLogFiles, _saveOptions.DtcTimeoutMs, _displaySettings.DtcFormat);
+                ? new DtcDiagnosticsForm(path, _saveOptions.DtcTimeoutMs, displayFormat: _displaySettings.DtcFormat,
+                    matrixCsvPeriodMs: _displaySettings.MatrixCsvPeriodMs)
+                : new DtcDiagnosticsForm(_selectedLogFiles, _saveOptions.DtcTimeoutMs, _displaySettings.DtcFormat,
+                    _displaySettings.MatrixCsvPeriodMs);
             dialog.Icon = Icon;
             dialog.ShowDialog(this);
             _saveOptions.DtcTimeoutMs = dialog.TimeoutMs;
@@ -777,7 +780,7 @@ namespace logReader.UI
         private void buttonFormatConvert_Click(object? sender, EventArgs e)
         {
             string initialPath = _selectedLogFiles.Length == 0 && File.Exists(textBoxCanLog.Text) ? textBoxCanLog.Text : "";
-            using var dialog = new FormatConversionDialog(_conversionPairs, initialPath, Log);
+            using var dialog = new FormatConversionDialog(_conversionPairs, initialPath, Log, _displaySettings.MatrixCsvPeriodMs);
             dialog.ShowDialog(this);
         }
 
@@ -1125,6 +1128,7 @@ namespace logReader.UI
             Filter = OutputFilter.From(_deviceEnabled, _paramEnabled),
             Composites = EnsureCompositesLoaded(),
             IncludeDeviceIdHeaderRow = _saveOptions.IncludeDeviceIdHeaderRow,
+            MatrixCsvPeriodMs = _displaySettings.MatrixCsvPeriodMs,
             IncludeDtc = _displaySettings.DtcInclusion == DtcInclusionMode.Always,
             AutoIncludeDtc = _displaySettings.DtcInclusion == DtcInclusionMode.Auto,
             DtcDisplayFormat = _displaySettings.DtcFormat,

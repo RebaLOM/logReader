@@ -7,10 +7,12 @@ namespace logReader.Processing;
 // require a message-description file. Source timestamps retain their own time system.
 internal static class DtcAnalysisService
 {
-    public static DtcAnalysisResult Analyze(string path, double timeoutMs = 2000, ProcessingContext? context = null)
-        => Analyze(InputFiles(path), timeoutMs, context);
+    public static DtcAnalysisResult Analyze(string path, double timeoutMs = 2000, ProcessingContext? context = null,
+        int? matrixCsvPeriodMs = null)
+        => Analyze(InputFiles(path), timeoutMs, context, matrixCsvPeriodMs);
 
-    public static DtcAnalysisResult Analyze(IEnumerable<string> sourceFiles, double timeoutMs = 2000, ProcessingContext? context = null)
+    public static DtcAnalysisResult Analyze(IEnumerable<string> sourceFiles, double timeoutMs = 2000,
+        ProcessingContext? context = null, int? matrixCsvPeriodMs = null)
     {
         _ = new LocarusDtcDecoder(timeoutMs); // Validate the setting before opening a file.
         context ??= new ProcessingContext();
@@ -28,7 +30,8 @@ internal static class DtcAnalysisService
             var history = new History(source, timeoutMs, observations, episodes, summaries);
             try
             {
-                AnalyzeFile(source, timeoutMs, context.Slice((double)i / paths.Length, 1d / paths.Length, Path.GetFileName(source)), history, warnings);
+                AnalyzeFile(source, timeoutMs, context.Slice((double)i / paths.Length, 1d / paths.Length, Path.GetFileName(source)),
+                    history, warnings, matrixCsvPeriodMs);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
@@ -59,7 +62,8 @@ internal static class DtcAnalysisService
         }
     }
 
-    private static void AnalyzeFile(string path, double timeout, ProcessingContext context, History history, List<string> warnings)
+    private static void AnalyzeFile(string path, double timeout, ProcessingContext context, History history,
+        List<string> warnings, int? matrixCsvPeriodMs)
     {
         Encoding encoding = LogFileEncoding.Detect(path);
         if (Path.GetExtension(path).Equals(".csv", StringComparison.OrdinalIgnoreCase)
@@ -69,7 +73,11 @@ internal static class DtcAnalysisService
             return;
         }
         LogFormatKind format = LogFormatDetector.Detect(path, encoding, context.CancellationToken);
-        if (format == LogFormatKind.MatrixCsv) { AnalyzeMatrix(path, encoding, timeout, context, history); return; }
+        if (format == LogFormatKind.MatrixCsv)
+        {
+            AnalyzeMatrix(path, encoding, timeout, context, history, warnings, matrixCsvPeriodMs);
+            return;
+        }
         if (format == LogFormatKind.StepCsv) { AnalyzeSteps(path, encoding, timeout, context, history); return; }
         if (format is not (LogFormatKind.Trc or LogFormatKind.Asc or LogFormatKind.CanfoxTxt))
             throw new InvalidDataException("Формат не поддерживается для диагностики DTC.");
@@ -118,24 +126,26 @@ internal static class DtcAnalysisService
         }
     }
 
-    private static void AnalyzeMatrix(string path, Encoding encoding, double timeout, ProcessingContext context, History history)
+    private static void AnalyzeMatrix(string path, Encoding encoding, double timeout, ProcessingContext context,
+        History history, List<string> warnings, int? matrixCsvPeriodMs)
     {
         using var lines = LogFileReader.ReadLines(path, encoding, context).GetEnumerator();
-        var header = MatrixCsvLogParser.FindHeader(lines);
+        var header = MatrixCsvLogParser.FindHeader(lines, cancellationToken: context.CancellationToken);
         if (header == null) return;
 
         var columns = header.Columns.Where(c => LocarusDtcDecoder.IsDiagnosticId(c.Id)).OrderBy(c => c.Id, StringComparer.Ordinal).ToList();
-        var tracker = new MatrixCsvTimeTracker();
+        if (columns.Count == 0) return;
+        var period = MatrixCsvTiming.ResolvePeriod(path, encoding, matrixCsvPeriodMs, context.CancellationToken);
+        string fileName = Path.GetFileName(path);
         var clock = new ClockTracker();
         var decoder = new LocarusDtcDecoder(timeout);
         int[] bytes = new int[8];
-        foreach (string line in MatrixCsvLogParser.ReadDataLines(lines, header))
+        var rows = MatrixCsvTiming.ReadRows(MatrixCsvLogParser.ReadDataLines(lines, header), period,
+            message => warnings.Add($"{fileName}: {message}"), context.CancellationToken);
+        foreach (var row in rows)
         {
-            context.ThrowIfCancellationRequested();
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            string[] fields = line.Split(';');
-            if (!tracker.TryAdvance(fields[0], out TimeSpan time)) continue;
-            double ms = clock.Advance(time.TotalMilliseconds);
+            string[] fields = row.Line.Split(';');
+            double ms = clock.Advance(row.Time.TotalMilliseconds);
             decoder.ResetCycle();
             foreach (var column in columns)
             {
@@ -143,7 +153,7 @@ internal static class DtcAnalysisService
                 decoder.OnFrame(column.Id, MatrixCsvLogParser.TryParsePayloadHex(fields[column.ColumnIndex], bytes)
                     ? bytes : ReadOnlySpan<int>.Empty, ms);
             }
-            if (columns.Count > 0) history.Add(decoder.SnapshotAt(ms), FormatClock(ms));
+            history.Add(decoder.SnapshotAt(ms), FormatClock(ms));
         }
     }
 

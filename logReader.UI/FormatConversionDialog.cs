@@ -9,6 +9,7 @@ namespace logReader.UI
         private readonly Button _openButton;
         private readonly List<FormatConversionPair> _pairs;
         private readonly Action<string> _log;
+        private readonly int? _matrixCsvPeriodMs;
         private bool _suppressOutputTextChanged;
         private bool _outputEditedByUser;
         private string? _convertedOutputPath;
@@ -16,10 +17,11 @@ namespace logReader.UI
         internal FormatConversionDialog(
             IEnumerable<FormatConversionPair> pairs,
             string initialPath,
-            Action<string> log)
+            Action<string> log, int? matrixCsvPeriodMs = null)
         {
             _pairs = pairs.ToList();
             _log = log;
+            _matrixCsvPeriodMs = matrixCsvPeriodMs;
             if (_pairs.Count == 0)
                 throw new ArgumentException("Должна быть доступна хотя бы одна пара конвертации.", nameof(pairs));
 
@@ -314,7 +316,7 @@ namespace logReader.UI
             ProcessingResult result = pair.Id switch
             {
                 "trc_to_asc" => new TrcToAscConverter().Convert(inputPath, outPath, context),
-                "csv_to_asc" => new MatrixCsvToAscConverter().Convert(inputPath, outPath, context),
+                "csv_to_asc" => new MatrixCsvToAscConverter().Convert(inputPath, outPath, context, _matrixCsvPeriodMs),
                 _ => context.Fail($"Ошибка: конвертация {pair.DisplayName} пока не поддерживается.")
             };
             return result.Success;

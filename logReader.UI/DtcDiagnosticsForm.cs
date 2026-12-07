@@ -36,17 +36,18 @@ internal sealed class DtcDiagnosticsForm : Form
 
     internal DtcDiagnosticsForm(string sourcePath, double timeoutMs = 2000,
         Func<string, double, ProcessingContext, DtcAnalysisResult>? analyze = null,
-        DtcDisplayFormat displayFormat = DtcDisplayFormat.Compact)
+        DtcDisplayFormat displayFormat = DtcDisplayFormat.Compact, int? matrixCsvPeriodMs = null)
         : this(sourcePath, Directory.Exists(sourcePath) ? sourcePath : null, false, timeoutMs,
             (timeout, context) => analyze != null
                 ? analyze(sourcePath, timeout, context)
-                : DtcAnalysisService.Analyze(sourcePath, timeout, context), displayFormat)
+                : DtcAnalysisService.Analyze(sourcePath, timeout, context, matrixCsvPeriodMs), displayFormat)
     {
     }
 
-    internal DtcDiagnosticsForm(IReadOnlyList<string> sourceFiles, double timeoutMs, DtcDisplayFormat displayFormat)
+    internal DtcDiagnosticsForm(IReadOnlyList<string> sourceFiles, double timeoutMs, DtcDisplayFormat displayFormat,
+        int? matrixCsvPeriodMs = null)
         : this($"Выбрано файлов: {sourceFiles.Count}", null, true, timeoutMs,
-            (timeout, context) => DtcAnalysisService.Analyze(sourceFiles, timeout, context), displayFormat)
+            (timeout, context) => DtcAnalysisService.Analyze(sourceFiles, timeout, context, matrixCsvPeriodMs), displayFormat)
     {
     }
 

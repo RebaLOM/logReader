@@ -2,7 +2,7 @@ namespace logReader.Processing
 {
     internal sealed class MatrixCsvToAscConverter
     {
-        public ProcessingResult Convert(string csvPath, string ascPath, ProcessingContext context)
+        public ProcessingResult Convert(string csvPath, string ascPath, ProcessingContext context, int? matrixCsvPeriodMs = null)
         {
             if (!File.Exists(csvPath))
                 return context.Fail($"Ошибка: файл не найден: {csvPath}");
@@ -11,9 +11,11 @@ namespace logReader.Processing
             {
                 var encoding = LogFileEncoding.Detect(csvPath);
                 using var lines = LogFileReader.ReadLines(csvPath, encoding, context).GetEnumerator();
-                var header = MatrixCsvLogParser.FindHeader(lines);
+                var header = MatrixCsvLogParser.FindHeader(lines, cancellationToken: context.CancellationToken);
                 if (header == null)
                     return context.Fail($"Ошибка: для конвертации нужен {LogFormatUiNames.Csv}, не {LogFormatUiNames.LegacyCsv}.");
+
+                var period = MatrixCsvTiming.ResolvePeriod(csvPath, encoding, matrixCsvPeriodMs, context.CancellationToken);
 
                 // В табличном CSV нет даты — берём дату изменения файла.
                 DateTime fileDate = File.GetLastWriteTime(csvPath).Date;
@@ -24,21 +26,17 @@ namespace logReader.Processing
                 SafeFileWriter.Write(ascPath, tmp =>
                 {
                     using var writer = new StreamWriter(tmp, false, new System.Text.UTF8Encoding(false));
-                    var timeTracker = new MatrixCsvTimeTracker();
                     TimeSpan? baseTimeSpan = null;
                     TimeSpan? previousTime = null;
                     TimeSpan dayOffset = TimeSpan.Zero;
                     Span<int> msgBytes = stackalloc int[8];
 
-                    foreach (string line in MatrixCsvLogParser.ReadDataLines(lines, header))
+                    var rows = MatrixCsvTiming.ReadRows(MatrixCsvLogParser.ReadDataLines(lines, header), period,
+                        message => context.Log("Предупреждение: " + message), context.CancellationToken);
+                    foreach (var row in rows)
                     {
-                        if (string.IsNullOrWhiteSpace(line))
-                            continue;
-
-                        string[] parts = line.Split(';');
-                        if (parts.Length < 2 || !timeTracker.TryAdvance(parts[0], out TimeSpan absoluteTime))
-                            continue;
-
+                        string[] parts = row.Line.Split(';');
+                        TimeSpan absoluteTime = row.Time;
                         if (!baseTimeSpan.HasValue)
                         {
                             baseTimeSpan = absoluteTime;

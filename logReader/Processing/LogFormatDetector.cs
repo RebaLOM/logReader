@@ -32,7 +32,7 @@ namespace logReader.Processing
 
         public static string GetDetectedFormatMessage(LogFormatKind kind) => kind switch
         {
-            LogFormatKind.MatrixCsv => "Формат: CSV (20 мс)",
+            LogFormatKind.MatrixCsv => "Формат: матричный CSV",
             LogFormatKind.StepCsv => "Формат: legacy CSV",
             _ => string.Empty
         };
