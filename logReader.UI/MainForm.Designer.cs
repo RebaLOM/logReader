@@ -21,7 +21,7 @@ namespace logReader.UI
             MinimumSize = new Size(1040, 740);
             StartPosition = FormStartPosition.CenterScreen;
             Name = "MainForm";
-            Text = "LOGER 2.0 — CAN workspace";
+            Text = "LOGER 2.0";
             KeyPreview = true;
             var resources = new System.ComponentModel.ComponentResourceManager(typeof(MainForm));
             Icon = resources.GetObject("$this.Icon") as Icon;

@@ -114,7 +114,7 @@ namespace logReader.UI
             _matrixPeriodPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18, 12, 18, 8), Tag = "surface" };
             _matrixPeriodPanel.Controls.Add(new Label
             {
-                Text = "Для матричных CSV с временем, записанным до секунд.",
+                Text = "Для CSV с временем, записанным до секунд.",
                 Dock = DockStyle.Top, Height = 24, Tag = "muted"
             });
             _matrixPeriodPanel.Controls.Add(_matrixPeriodPicker);

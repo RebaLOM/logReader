@@ -30,7 +30,7 @@ SPN, выбирает вкладку снимков и проверяет таб
 автоматический выбор вкладки до действий контроллера.
 
 Для LOGER 2 укажите `-AppPath artifacts/loger2-dtc/app/LOGER.exe`
-и `-MainWindowTitle 'LOGER 2.0 — CAN workspace'`. Тему можно задать переменной
+и `-MainWindowTitle 'LOGER 2.0'`. Тему можно задать переменной
 `LOGER_THEME=Dark` или `LOGER_THEME=Light` перед запуском; настройки пользователя
 не изменяются.
 

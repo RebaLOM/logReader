@@ -212,10 +212,7 @@ public partial class MainForm
         var wordmark = WorkspaceLabel("LOGER");
         wordmark.Font = WorkspaceFont(20F, FontStyle.Bold);
         wordmark.Location = new Point(43, -1);
-        var version = WorkspaceLabel("CAN WORKSPACE", tag: "muted");
-        version.Font = WorkspaceFont(7.5F, FontStyle.Bold);
-        version.Location = new Point(0, 49);
-        brand.Controls.AddRange(new Control[] { mark, wordmark, version });
+        brand.Controls.AddRange(new Control[] { mark, wordmark });
         rail.Controls.Add(brand, 0, 0);
         rail.Controls.Add(WorkspaceLabel("РАБОЧИЙ СЕАНС", tag: "muted"), 0, 1);
         var nav = WorkspaceStack();
@@ -247,21 +244,20 @@ public partial class MainForm
     {
         var header = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3,
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2,
             Padding = new Padding(0, 18, 0, 16), Margin = Padding.Empty, Tag = "background"
         };
         DeferWorkspaceLayout(header);
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
-        var kicker = WorkspaceLabel("LOGER  /  РАБОЧЕЕ ПРОСТРАНСТВО", tag: "muted");
-        kicker.Font = WorkspaceFont(8F, FontStyle.Bold);
         _workspaceTitle = WorkspaceLabel("Обработка логов");
         _workspaceTitle.Font = WorkspaceFont(23F, FontStyle.Bold);
-        _workspaceSubtitle = WorkspaceLabel("От CAN-пакетов к готовому набору данных.", tag: "muted");
+        _workspaceSubtitle = WorkspaceLabel("Устройства, сигналы и составные параметры.", tag: "muted");
+        _workspaceSubtitle.Visible = false;
         _workspaceState = WorkspaceLabel("Новый сеанс", "workspaceState", "muted");
         _workspaceState.Dock = DockStyle.Fill; _workspaceState.TextAlign = ContentAlignment.MiddleRight;
-        header.Controls.Add(kicker, 0, 0); header.Controls.Add(_workspaceTitle, 0, 1);
-        header.Controls.Add(_workspaceSubtitle, 0, 2); header.Controls.Add(_workspaceState, 1, 1);
+        header.Controls.Add(_workspaceTitle, 0, 0);
+        header.Controls.Add(_workspaceSubtitle, 0, 1); header.Controls.Add(_workspaceState, 1, 0);
         return header;
     }
 
@@ -407,7 +403,7 @@ public partial class MainForm
         _sessionPage.Visible = !decoder; _decoderPage.Visible = decoder;
         (decoder ? _decoderPage : _sessionPage).BringToFront();
         _workspaceTitle.Text = decoder ? "Декодирование" : "Обработка логов";
-        _workspaceSubtitle.Text = decoder ? "Устройства, сигналы и составные параметры." : "От CAN-пакетов к готовому набору данных.";
+        _workspaceSubtitle.Visible = decoder;
         _navSession.Tag = decoder ? "nav" : "nav-active"; _navDecoder.Tag = decoder ? "nav-active" : "nav";
         ThemeManager.Apply(_navSession); ThemeManager.Apply(_navDecoder);
     }
