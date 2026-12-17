@@ -80,7 +80,7 @@ namespace logReader.UI
                 Name = "textBoxLog", Multiline = true, ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill,
                 BorderStyle = BorderStyle.None, Font = WorkspaceFont(9F, FontStyle.Regular, "Consolas"),
-                AccessibleName = "Журнал операций", WordWrap = false
+                AccessibleName = "Журнал операций", WordWrap = true
             };
             contentSplit = new SplitContainer
             {

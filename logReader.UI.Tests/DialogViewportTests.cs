@@ -6,6 +6,42 @@ namespace logReader.UI.Tests;
 [Collection("DTC UI")]
 public sealed class DialogViewportTests
 {
+    [Fact]
+    public void Dbf_review_never_preselects_a_change_and_enables_copy_only_for_selected_rows() => Run(() =>
+    {
+        string folder = Directory.CreateTempSubdirectory("loger-dbf-ui-").FullName;
+        try
+        {
+            string dbf = Path.Combine(folder, "motor.dbf"), csv = Path.Combine(folder, "input.csv");
+            File.WriteAllText(dbf, "[START_MSG] Motor,291,8,1,1,S,\n[START_SIGNALS] Speed,16,1,0,I,32767,-32768,1,-30000,1,rpm,,,\n[END_MSG]\n");
+            File.WriteAllText(csv, ";123;456\n10:00:00;FC7F000000000000;\n10:00:01;E67F000000000000;\n10:00:02;0680000000000000;\n");
+            var review = DbfSignalReview.Scan(dbf, [csv], OutputFilter.All, new());
+            using var form = new DbfSignalReviewForm(dbf, review);
+            form.Show();
+            DialogLayout.FitToWorkingArea(form, new Rectangle(0, 0, 900, 600));
+            Pump(form);
+            var grid = Assert.IsType<DataGridView>(form.Controls.Find("dbfSignals", true).Single());
+            Assert.Equal("int → uint", grid.Rows[0].Cells[3].Value);
+            var copy = Assert.IsType<CheckBox>(form.Controls.Find("saveDbfCopy", true).Single());
+            AssertVisible(form, grid);
+            AssertVisible(form, copy);
+            AssertVisible(form, Assert.IsType<Button>(form.AcceptButton));
+            AssertVisible(form, Assert.IsType<Button>(form.CancelButton));
+            Assert.Empty(form.SelectedLines);
+            Assert.False(copy.Enabled);
+            grid.Rows[0].Cells[0].Value = true;
+            Assert.True(copy.Enabled);
+            Assert.Equal(1, Assert.Single(form.SelectedLines));
+            copy.Checked = true;
+            grid.Rows[0].Cells[0].Value = false;
+            Assert.False(copy.Enabled);
+            Assert.False(copy.Checked);
+            Assert.IsType<Button>(form.AcceptButton).PerformClick();
+            Assert.Equal(DialogResult.OK, form.DialogResult);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    });
+
     [Theory]
     [InlineData(1366, 728)]
     [InlineData(1280, 680)]

@@ -20,6 +20,7 @@ namespace logReader
 
         // Имя сигнала в исходном файле: по нему при сохранении переименовываются ссылки (CM_, VAL_, BA_ …).
         public string? OriginName { get; set; }
+        internal int? DbfLineIndex { get; set; }
 
         // DBF: строки после сигнала внутри посылки (например, [VALUE_DESCRIPTION]) — сохраняются как есть.
         public List<string> TrailingLines { get; set; } = new();
@@ -53,6 +54,7 @@ namespace logReader
             MultiplexIndicator = MultiplexIndicator,
             ValueType = ValueType,
             OriginName = OriginName,
+            DbfLineIndex = DbfLineIndex,
             TrailingLines = new List<string>(TrailingLines),
         };
     }

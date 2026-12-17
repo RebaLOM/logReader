@@ -53,6 +53,14 @@ namespace logReader.Processing
         public static bool IsAccepted(string flag)
             => int.TryParse(flag, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pri) && pri == 1;
 
+        public static bool TryParsePayload(string[] parts, Span<int> bytes)
+        {
+            if (parts.Length < FirstByteColumn + 8) return false;
+            for (int i = 0; i < 8; i++)
+                if (!TryParseByte(parts[FirstByteColumn + i], out bytes[i])) return false;
+            return true;
+        }
+
         public static bool TryParseByte(string raw, out int value)
             => int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
                && value is >= 0 and <= byte.MaxValue;

@@ -851,7 +851,7 @@ namespace logReader.UI
                 return;
             }
             textBoxLog.AppendText(message + Environment.NewLine);
-            ShowWorkspaceNotice(message);
+            UpdateWorkspaceStatusFromLog(message);
         }
 
         // Длительная операция в фоне: ввод заблокирован, есть прогресс и «Отмена».
@@ -894,7 +894,7 @@ namespace logReader.UI
 
         private void SetBusy(bool busy, string stage)
         {
-            UpdateWorkspaceBusy(busy, stage);
+            UpdateWorkspaceBusy(busy);
 
             buttonCancel.Enabled = busy;
             buttonCancel.Visible = busy;
@@ -1021,7 +1021,10 @@ namespace logReader.UI
 
             var service = new LogProcessingService();
             var result = await RunBusyAsync(Path.GetFileName(canInput), (context, _) =>
-                service.ProcessSingleFile(canInput, outputPath, allDevices, settings, context));
+            {
+                var devices = PrepareExport(devFull, [canInput], allDevices, settings, ref context);
+                return devices == null ? null : service.ProcessSingleFile(canInput, outputPath, devices, settings, context);
+            });
             if (result == null)
             {
                 buttonOpenOutput.Visible = false;
@@ -1038,6 +1041,45 @@ namespace logReader.UI
                 Log("Обработка завершилась с ошибкой: выходной файл не создан.");
                 buttonOpenOutput.Visible = false;
             }
+        }
+
+        // Вызывается в рабочем потоке до открытия выходных файлов. На весь пакет один выбор.
+        private List<Device>? PrepareExport(string path, IReadOnlyList<string> files, List<Device> devices,
+            OutputSettings settings, ref ProcessingContext context)
+        {
+            if (!Path.GetExtension(path).Equals(".dbf", StringComparison.OrdinalIgnoreCase)) return devices;
+            var review = DbfSignalReview.Scan(path, files, settings.Filter, context.Slice(0, 0.3));
+            context = context.Slice(0.3, 0.7, "Обработка логов");
+            context.ThrowIfCancellationRequested();
+            if (review.Findings.Count == 0) return devices;
+
+            var token = context.CancellationToken;
+            HashSet<int>? selected = Invoke(() =>
+            {
+                if (token.IsCancellationRequested) return null;
+                UseWaitCursor = false;
+                try
+                {
+                    using var dialog = new DbfSignalReviewForm(path, review);
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+                    if (dialog.SavedPath != null) Log($"Копия DBF сохранена: {dialog.SavedPath}");
+                    return dialog.SelectedLines;
+                }
+                finally { UseWaitCursor = true; }
+            });
+            context.ThrowIfCancellationRequested();
+            if (selected == null)
+            {
+                context.Log("Обработка отменена при проверке DBF.");
+                return null;
+            }
+            foreach (var item in review.Findings)
+            {
+                string decision = selected.Contains(item.DefinitionLine) ? item.Change : "оставлено по DBF";
+                context.Log($"0x{item.Id} · {item.Name} · {decision}.");
+            }
+            context.Log($"Проверка DBF завершена. Подозрительных сигналов: {review.Findings.Count}, изменено: {selected.Count}.");
+            return selected.Count == 0 ? devices : review.CreateDevices(selected);
         }
 
         private async Task ProcessBatchAsync(string? inputFolder, IReadOnlyList<string> selectedFiles,
@@ -1074,7 +1116,8 @@ namespace logReader.UI
                 if (inputFolder == null)
                     context.Log($"Выбрано файлов: {files.Count}.");
                 context.Log($"Каталог результатов: {outputDir}");
-                return new BatchRun(service.ProcessFolderBatch(files, outputDir, devFull, batchMode, allDevices, settings, context));
+                var devices = PrepareExport(devFull, files, allDevices, settings, ref context);
+                return devices == null ? null : new BatchRun(service.ProcessFolderBatch(files, outputDir, devFull, batchMode, devices, settings, context));
             });
 
             if (outcome is not { Outcome: var result })

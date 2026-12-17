@@ -12,6 +12,37 @@ public sealed class DtcUiCollection;
 public sealed class Loger2DtcLayoutTests
 {
     [Fact]
+    public void Operation_journal_wraps_long_messages_and_keeps_only_its_title_above_them() => Run(() =>
+    {
+        using var form = new MainForm { ShowInTaskbar = false };
+        form.Show();
+        form.Size = form.MinimumSize;
+        Layout(form);
+
+        var journal = Field<TextBox>(form, "textBoxLog");
+        var panel = Find(form, "operationJournal");
+        var title = Assert.Single(Descendants(panel).OfType<Label>());
+        Assert.Equal("ЖУРНАЛ ОПЕРАЦИЙ", title.Text);
+        Assert.True(journal.WordWrap);
+        Assert.Equal(ScrollBars.Vertical, journal.ScrollBars);
+
+        const string warning = "Возможная ошибка в DBF «e12t_5561_CAN4.dbf» · 0x18FF42F0 · MLD_Actual_Speed · " +
+            "int → uint · 2725 → -62765 / 2725 → 2771 rpm · переходов: 19 · 155530_e12t.csv, строка 7418";
+        Invoke(form, "Log", warning);
+        Layout(form);
+        Assert.Equal(warning + Environment.NewLine, journal.Text);
+        Assert.Equal("ЖУРНАЛ ОПЕРАЦИЙ", title.Text);
+        Assert.True(journal.GetLineFromCharIndex(warning.Length - 1) > journal.GetLineFromCharIndex(0),
+            "The warning must occupy multiple visual lines at the minimum window width.");
+        Capture(form, "main-wrapped-journal");
+
+        // Removing the duplicate notice must not disable validation in the main status header.
+        Invoke(form, "Log", "Ошибка: файл посылок не найден.");
+        Assert.Contains("Нужен файл посылок", Field<Label>(form, "_workspaceState").Text);
+        Assert.Contains(warning, journal.Text);
+    });
+
+    [Fact]
     public void Diagnostics_action_stays_in_source_card_when_workspace_narrows() => Run(() =>
     {
         using var form = new MainForm { ShowInTaskbar = false };

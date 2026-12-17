@@ -23,7 +23,6 @@ public partial class MainForm
     private Button _navSession = null!;
     private Button _navDecoder = null!;
     private Button _buttonTheme = null!;
-    private Label _operationNotice = null!;
     private bool _workspaceReady;
     private RowStyle _executionFooterRow = null!;
     private string? _workspaceErrorSummary;
@@ -386,15 +385,8 @@ public partial class MainForm
         };
         DeferWorkspaceLayout(journal);
         journal.RowStyles.Add(new RowStyle(SizeType.Absolute, 26)); journal.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty, BackColor = Color.Transparent };
-        DeferWorkspaceLayout(header);
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 156)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var title = WorkspaceLabel("ЖУРНАЛ ОПЕРАЦИЙ", tag: "muted"); title.Font = WorkspaceFont(8F, FontStyle.Bold);
-        _operationNotice = WorkspaceLabel("События обработки появятся здесь.", "operationNotice", "muted");
-        _operationNotice.AutoSize = false; _operationNotice.AutoEllipsis = true; _operationNotice.Dock = DockStyle.Fill;
-        _operationNotice.TextAlign = ContentAlignment.TopRight;
-        header.Controls.Add(title, 0, 0); header.Controls.Add(_operationNotice, 1, 0);
-        journal.Controls.Add(header, 0, 0); journal.Controls.Add(textBoxLog, 0, 1); contentSplit.Panel2.Controls.Add(journal);
+        journal.Controls.Add(title, 0, 0); journal.Controls.Add(textBoxLog, 0, 1); contentSplit.Panel2.Controls.Add(journal);
     }
 
     private void SelectWorkspacePage(bool decoder)
@@ -412,7 +404,6 @@ public partial class MainForm
     {
         RefreshWorkspaceSummary();
         SelectWorkspacePage(_decoderPage.Visible);
-        ShowWorkspaceNotice(_operationNotice.Text, classify: false);
     }
 
     private void RefreshWorkspaceSummary()
@@ -466,14 +457,10 @@ public partial class MainForm
         label.Text = (ready ? "●  " : "○  ") + text; label.ForeColor = ready ? success : muted;
     }
 
-    private void ShowWorkspaceNotice(string message, bool classify = true)
+    private void UpdateWorkspaceStatusFromLog(string message)
     {
         if (!_workspaceReady) return;
-        _operationNotice.Text = message;
-        bool isError = IsWorkspaceError(message);
-        _operationNotice.ForeColor = isError ? ThemeManager.Current.Danger : ThemeManager.Current.Muted;
-        if (!classify) return;
-        if (isError)
+        if (IsWorkspaceError(message))
         {
             _workspaceErrorSummary = SummarizeWorkspaceError(message);
             _workspaceErrorInputs = WorkspaceInputs();
@@ -533,7 +520,7 @@ public partial class MainForm
         return string.IsNullOrEmpty(text) ? "Ошибка" : text;
     }
 
-    private void UpdateWorkspaceBusy(bool busy, string stage)
+    private void UpdateWorkspaceBusy(bool busy)
     {
         if (busy) ClearWorkspaceError();
         foreach (Control control in new Control[]
@@ -546,7 +533,7 @@ public partial class MainForm
         _workspaceState.Text = busy ? "●  Выполняется операция" : "○  Настройка сеанса";
         _workspaceState.ForeColor = busy ? ThemeManager.Current.Text : ThemeManager.Current.Muted;
         ResizeExecutionFooter(busy);
-        if (busy) _operationNotice.Text = stage; else RefreshWorkspaceSummary();
+        if (!busy) RefreshWorkspaceSummary();
     }
 
     private void ResizeWorkspaceInspector()

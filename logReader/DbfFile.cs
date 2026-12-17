@@ -52,6 +52,7 @@ namespace logReader
                     {
                         if (DbfLineParser.ToDbcSignal(fields, message.Dlc) is { } signal)
                         {
+                            signal.DbfLineIndex = end;
                             lastSignal = signal;
                             message.Signals.Add(signal);
                             continue;

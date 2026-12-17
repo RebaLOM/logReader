@@ -85,19 +85,7 @@ namespace logReader.Processing
                         continue;
                     if (!CanId.TryNormalize(parts[2], out string id, allowTrailingX: true))
                         continue;
-                    if (parts.Length < StepCsvLogParser.FirstByteColumn + 8)
-                    {
-                        dtc?.Add(id, ReadOnlySpan<int>.Empty);
-                        continue;
-                    }
-
-                    bool valid = true;
-                    for (int i = 0; i < 8; i++)
-                    {
-                        if (!StepCsvLogParser.TryParseByte(parts[StepCsvLogParser.FirstByteColumn + i], out int v)) { valid = false; break; }
-                        msgBytes[i] = v;
-                    }
-                    if (!valid)
+                    if (!StepCsvLogParser.TryParsePayload(parts, msgBytes))
                     {
                         dtc?.Add(id, ReadOnlySpan<int>.Empty);
                         continue;

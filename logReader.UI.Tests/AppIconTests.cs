@@ -33,6 +33,8 @@ public sealed class AppIconTests
         string directory = Path.Combine(Path.GetTempPath(), "loger-icon-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         string devices = Path.Combine(directory, "devices.xlsx");
+        string dbf = Path.Combine(directory, "motor.dbf");
+        DbfFile.CreateEmpty(dbf);
         string composites = Path.Combine(directory, "composites.xlsx");
         DeviceExcelFile.CreateDevicesExcelTemplate(devices);
         CompositeExcelFile.CreateTemplate(composites);
@@ -52,6 +54,7 @@ public sealed class AppIconTests
             () => new CompositeEditorForm(composites),
             () => new CompositeParamEditForm(null),
             () => new DbcMessageEditForm(null),
+            () => new DbfSignalReviewForm(dbf, DbfSignalReview.Scan(dbf, [], OutputFilter.All, new())),
             () => new DbcSignalEditForm(null, 8),
             () => new XlsxMessageEditForm(null),
             () => new DeviceFieldRowEditForm(null, 8, 0)
@@ -77,6 +80,7 @@ public sealed class AppIconTests
         finally
         {
             File.Delete(devices);
+            File.Delete(dbf);
             File.Delete(composites);
             Directory.Delete(directory);
         }
