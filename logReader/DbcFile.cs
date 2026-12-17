@@ -69,7 +69,7 @@ namespace logReader
                 i = end - 1;
             }
 
-            ApplyValueTypes(db, lines);
+            ApplySignalMetadata(db, lines);
             db.PreservedLineCount = preserved;
             return db;
         }
@@ -269,15 +269,31 @@ namespace logReader
             => (receivers ?? "").Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries);
 
         // SIG_VALTYPE_ <id> <signal> : 1|2; — IEEE float/double вместо целого raw.
-        private static void ApplyValueTypes(DbcDatabase db, List<string> lines)
+        private static void ApplySignalMetadata(DbcDatabase db, List<string> lines)
         {
             var byRawId = new Dictionary<uint, DbcMessage>();
             foreach (var m in db.Messages)
                 byRawId.TryAdd(RawId(m), m);
 
-            foreach (var raw in lines)
+            for (int i = 0; i < lines.Count; i++)
             {
-                string line = raw.Trim();
+                string line = lines[i].Trim();
+                if (line.StartsWith("CM_", StringComparison.Ordinal) && DbcStatement.StartsReferenceStatement(line))
+                {
+                    int end = DbcStatement.FindEnd(lines, i);
+                    string statement = string.Join(" ", lines.GetRange(i, end - i).Select(s => s.Trim()));
+                    i = end - 1;
+                    if (DbcStatement.FindReference(statement) is { } reference && reference.Signals.Count == 1
+                        && uint.TryParse(reference.Id.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id)
+                        && byRawId.TryGetValue(id, out var owner))
+                    {
+                        var target = owner.Signals.FirstOrDefault(s => s.Name == reference.Signals[0].Text);
+                        int first = statement.IndexOf('"'), last = statement.LastIndexOf('"');
+                        if (target != null && first >= 0 && last > first)
+                            target.Description = statement[(first + 1)..last].Replace("\\\"", "\"").Replace("\\\\", "\\").Trim();
+                    }
+                    continue;
+                }
                 if (!line.StartsWith("SIG_VALTYPE_", StringComparison.Ordinal)) continue;
                 var tokens = line.TrimEnd(';').Split(new[] { ' ', '\t', ':' }, StringSplitOptions.RemoveEmptyEntries);
                 if (tokens.Length < 4

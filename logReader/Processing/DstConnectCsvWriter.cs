@@ -7,21 +7,21 @@ namespace logReader.Processing
         internal sealed record Column(int Index, Device Device, int ParamIndex, string Header);
 
         // Колонки по плану фильтра; повтор имени параметра у разных устройств — с префиксом ID.
-        internal static List<Column> BuildColumns(IEnumerable<Device> devices, OutputFilter filter)
+        internal static List<Column> BuildColumns(IEnumerable<Device> devices, OutputFilter filter, bool includeSignalDescriptions = true)
         {
             var columns = new List<Column>();
             var headerCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var group in filter.BuildColumns(devices))
+            foreach (var group in filter.BuildColumns(devices, includeSignalDescriptions))
             {
                 foreach (int i in group.ParamIndexes)
                 {
                     string paramName = group.Device.Headers[i];
-                    string header = paramName;
+                    string header = group.Header(i);
                     if (!headerCounts.TryAdd(paramName, 1))
                     {
                         headerCounts[paramName]++;
-                        header = group.Device.ID + " " + paramName;
+                        header = group.Device.ID + " " + header;
                     }
 
                     columns.Add(new Column(columns.Count, group.Device, i, header));

@@ -30,6 +30,24 @@ public class DstConnectProcessorTests
         return sb.ToString();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Dst_headers_follow_description_option(bool include)
+    {
+        using var dir = new TempDir();
+        string dbc = Dbc(10, 0) + $"CM_ SG_ {0x8CFF0000u} S0 \"Left axis\";\n";
+        var devices = DeviceFiles.LoadDevices(dir.Write("vehicle.dbc", dbc));
+        string output = dir.File("dst.csv");
+        var result = new LogProcessingService().ProcessSingleFile(
+            dir.Write("20261126.trc", Trc(10, 20)), output, devices,
+            new OutputSettings { Format = OutputFormat.CsvDstConnect, IncludeSignalDescriptions = include },
+            new ProcessingContext());
+
+        Assert.True(result.Success);
+        Assert.Equal(include, File.ReadLines(output).First().Contains("S0 (Left axis)"));
+    }
+
     [Fact]
     public void Devices_absent_from_log_do_not_disable_reference_block_detection()
     {

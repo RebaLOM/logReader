@@ -12,6 +12,7 @@ namespace logReader
         public double Min { get; set; }
         public double Max { get; set; }
         public string Unit { get; set; } = "";
+        public string Description { get; set; } = "";
         public string Receiver { get; set; } = "Vector__XXX";
 
         // «M» — мультиплексор, «m3» — сигнал при значении мультиплексора 3, «m3M» — расширенный вариант.
@@ -50,6 +51,7 @@ namespace logReader
             Min = Min,
             Max = Max,
             Unit = Unit,
+            Description = Description,
             Receiver = Receiver,
             MultiplexIndicator = MultiplexIndicator,
             ValueType = ValueType,

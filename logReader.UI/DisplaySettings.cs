@@ -12,6 +12,8 @@ internal sealed record DisplaySettings
     public DtcDisplayFormat DtcFormat { get; init; } = DtcDisplayFormat.Compact;
     public DtcInclusionMode DtcInclusion { get; init; } = DtcInclusionMode.Auto;
     public int? MatrixCsvPeriodMs { get; init; }
+    public bool UseWorktableDate { get; init; }
+    public bool IncludeSignalDescriptions { get; init; } = true;
 
     internal DisplaySettings Normalized()
         => this with

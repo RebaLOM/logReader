@@ -12,6 +12,10 @@ namespace logReader.UI
         private readonly NumericUpDown _numBlockPeriod;
         private readonly NumericUpDown _numBlockStart;
         private readonly CheckBox _chkIncludeDeviceIdRow;
+        private readonly CheckBox _chkWorktableDate;
+        private readonly CheckBox _chkSignalDescriptions;
+        internal bool UseWorktableDate => _chkWorktableDate.Checked;
+        internal bool IncludeSignalDescriptions => _chkSignalDescriptions.Checked;
         private readonly ComboBox _comboDtcInclusion;
         private readonly NumericUpDown _numDtcTimeout;
         private bool _suppressFormatsEvents;
@@ -34,7 +38,9 @@ namespace logReader.UI
             bool includeDeviceIdHeaderRow = false,
             DtcInclusionMode dtcInclusion = DtcInclusionMode.Auto,
             double dtcTimeoutMs = 2000,
-            int? matrixCsvPeriodMs = null)
+            int? matrixCsvPeriodMs = null,
+            bool useWorktableDate = false,
+            bool includeSignalDescriptions = true)
         {
             SelectedDstConnectOptions = CloneDstOptions(currentDstOptions);
             IncludeDeviceIdHeaderRow = includeDeviceIdHeaderRow;
@@ -56,15 +62,21 @@ namespace logReader.UI
             _chkIncludeDeviceIdRow = new CheckBox
             {
                 Text = "Строка CAN ID над именами параметров", AutoSize = true,
-                Dock = DockStyle.Top, Checked = includeDeviceIdHeaderRow, Padding = new Padding(0, 14, 0, 0)
+                Dock = DockStyle.Top, Checked = includeDeviceIdHeaderRow, Padding = new Padding(0, 4, 0, 0)
             };
-            var idHint = new Label
+            _chkWorktableDate = new CheckBox
             {
-                Text = "Выключено по умолчанию. «Шаг» и «Время» остаются в одной строке с именами параметров.",
-                Dock = DockStyle.Top, Height = 48, Tag = "muted", Padding = new Padding(0, 8, 0, 0)
+                Text = "Формат даты Worktable (входные CSV)", AutoSize = true,
+                Dock = DockStyle.Top, Checked = useWorktableDate, Padding = new Padding(0, 2, 0, 0)
+            };
+            _chkSignalDescriptions = new CheckBox
+            {
+                Text = "Добавлять описания сигналов в заголовки", AutoSize = true,
+                Dock = DockStyle.Top, Checked = includeSignalDescriptions, Padding = new Padding(0, 2, 0, 0)
             };
             var formatContent = new Panel { Dock = DockStyle.Fill };
-            formatContent.Controls.Add(idHint);
+            formatContent.Controls.Add(_chkWorktableDate);
+            formatContent.Controls.Add(_chkSignalDescriptions);
             formatContent.Controls.Add(_chkIncludeDeviceIdRow);
             formatContent.Controls.Add(_comboOutputFormat);
 
@@ -261,6 +273,7 @@ namespace logReader.UI
         {
             bool dstFormat = _comboOutputFormat.SelectedIndex == 2;
             _dstPanel.Visible = dstFormat;
+            _chkWorktableDate.Enabled = !dstFormat;
             _matrixPeriodPanel.Visible = !dstFormat;
         }
 

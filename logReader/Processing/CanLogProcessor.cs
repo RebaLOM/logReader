@@ -36,7 +36,7 @@ namespace logReader.Processing
             var matchedDevices = seenIDs.Select(id => deviceByID.GetValueOrDefault(id)).ToHashSet();
             var activeDevices = devices.Where(matchedDevices.Contains).ToList();
             var activeBlocks = ActiveCompositeBlocks(composites, settings.Filter, seenIDs);
-            var columns = settings.Filter.BuildColumns(activeDevices.Concat(activeBlocks));
+            var columns = settings.Filter.BuildColumns(activeDevices.Concat(activeBlocks), settings.IncludeSignalDescriptions);
             if (columns.Count == 0 && !settings.CollectDtc)
                 return context.Fail("Нет совпадающих устройств — проверьте файл посылок.");
 
@@ -44,6 +44,7 @@ namespace logReader.Processing
                 settings.IncludeDtc, settings.AutoIncludeDtc, settings.DtcDisplayFormat, context);
             var dtc = settings.CollectDtc ? new DtcRowCollector(settings.DtcTimeoutMs) : null;
             var dtcTime = settings.CollectDtc ? new StepTimeTracker() : null;
+            var clock = settings.UseWorktableDate ? WorktableClock.ForFile(csvPath, context) : null;
             double currentTimeMs = 0;
 
             int currentStep = 0;
@@ -55,7 +56,9 @@ namespace logReader.Processing
             {
                 foreach (var block in activeBlocks)
                     block.Decode();
-                writer.WriteRow(currentStep, currentTime, dtc?.Finish(currentTimeMs));
+                string timeText = clock != null && TimeOfDayParse.TryParse(currentTime, out var time)
+                    ? clock.Format(time) : currentTime;
+                writer.WriteRow(currentStep, timeText, dtc?.Finish(currentTimeMs));
             }
 
             try

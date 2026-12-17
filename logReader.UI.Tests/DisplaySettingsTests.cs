@@ -15,6 +15,8 @@ public sealed class DisplaySettingsTests
         Assert.Equal(DtcDisplayFormat.Compact, settings.DtcFormat);
         Assert.Equal(DtcInclusionMode.Auto, settings.DtcInclusion);
         Assert.Null(settings.MatrixCsvPeriodMs);
+        Assert.False(settings.UseWorktableDate);
+        Assert.True(settings.IncludeSignalDescriptions);
         Assert.False(Directory.Exists(Path.GetDirectoryName(path)));
     }
 
@@ -26,7 +28,11 @@ public sealed class DisplaySettingsTests
     {
         using var directory = new SettingsDirectory();
         string path = Path.Combine(directory.Root, "nested", "display-settings.json");
-        var expected = new DisplaySettings { DtcFormat = format, DtcInclusion = (DtcInclusionMode)mode, MatrixCsvPeriodMs = 15 };
+        var expected = new DisplaySettings
+        {
+            DtcFormat = format, DtcInclusion = (DtcInclusionMode)mode, MatrixCsvPeriodMs = 15,
+            UseWorktableDate = true, IncludeSignalDescriptions = false
+        };
 
         new DisplaySettingsStore(path).Save(expected);
 

@@ -148,13 +148,13 @@ namespace logReader.Processing
             series.Rows.Add(values);
         }
 
-        public IReadOnlyList<(OutputColumnGroup Group, Series Series)> Columns()
+        public IReadOnlyList<(OutputColumnGroup Group, Series Series)> Columns(bool includeSignalDescriptions = true)
         {
             var result = new List<(OutputColumnGroup, Series)>();
             foreach (var device in _order)
             {
                 if (_series.TryGetValue(device.ID, out var s) && s.Times.Count > 0 && s.ParamIndexes.Length > 0)
-                    result.Add((new OutputColumnGroup(device, s.ParamIndexes), s));
+                    result.Add((new OutputColumnGroup(device, s.ParamIndexes, includeSignalDescriptions), s));
             }
             return result;
         }
@@ -178,7 +178,7 @@ namespace logReader.Processing
             string sheetName,
             ProcessingContext context)
         {
-            var columns = data.Columns();
+            var columns = data.Columns(settings.IncludeSignalDescriptions);
             var dtcRows = settings.IncludeDtc || (settings.AutoIncludeDtc && data.DtcRows?.Any(r => DtcOutput.HasCodes(r.Snapshot)) == true)
                 ? data.DtcRows : null;
             if (columns.Count == 0 && dtcRows is not { Count: > 0 })

@@ -344,6 +344,7 @@ namespace logReader.UI
                 Receiver = Signal.Receiver ?? "Vector__XXX",
                 MultiplexIndicator = Signal.MultiplexIndicator,
                 ValueType = Signal.ValueType,
+                Description = Signal.Description,
                 OriginName = Signal.OriginName,
                 TrailingLines = Signal.TrailingLines,
             };

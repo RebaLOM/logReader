@@ -112,7 +112,8 @@ namespace logReader.UI
                 _saveOptions.IncludeDeviceIdHeaderRow,
                 _displaySettings.DtcInclusion,
                 _saveOptions.DtcTimeoutMs,
-                _displaySettings.MatrixCsvPeriodMs) { Icon = Icon };
+                _displaySettings.MatrixCsvPeriodMs, _displaySettings.UseWorktableDate,
+                _displaySettings.IncludeSignalDescriptions) { Icon = Icon };
             if (dlg.ShowDialog(this) != DialogResult.OK)
                 return;
 
@@ -121,7 +122,13 @@ namespace logReader.UI
 
         private void ApplySaveOptions(SaveOptionsForm dlg)
         {
-            if (!ApplyDisplaySettings(_displaySettings with { DtcInclusion = dlg.DtcInclusion, MatrixCsvPeriodMs = dlg.MatrixCsvPeriodMs }))
+            if (!ApplyDisplaySettings(_displaySettings with
+            {
+                DtcInclusion = dlg.DtcInclusion,
+                MatrixCsvPeriodMs = dlg.MatrixCsvPeriodMs,
+                UseWorktableDate = dlg.UseWorktableDate,
+                IncludeSignalDescriptions = dlg.IncludeSignalDescriptions
+            }))
                 return;
 
             _saveOptions.OutputFormat = dlg.SelectedOutputFormat;
@@ -1172,6 +1179,8 @@ namespace logReader.UI
             Composites = EnsureCompositesLoaded(),
             IncludeDeviceIdHeaderRow = _saveOptions.IncludeDeviceIdHeaderRow,
             MatrixCsvPeriodMs = _displaySettings.MatrixCsvPeriodMs,
+            UseWorktableDate = _displaySettings.UseWorktableDate,
+            IncludeSignalDescriptions = _displaySettings.IncludeSignalDescriptions,
             IncludeDtc = _displaySettings.DtcInclusion == DtcInclusionMode.Always,
             AutoIncludeDtc = _displaySettings.DtcInclusion == DtcInclusionMode.Auto,
             DtcDisplayFormat = _displaySettings.DtcFormat,

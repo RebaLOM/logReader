@@ -69,6 +69,7 @@ namespace logReader
                     {
                         FieldIndex = list.Count,
                         Header = BeautifySignalName(sig.Name),
+                        Description = sig.Description,
                         Type = "NUM",
                         StartBit = sig.StartBit,
                         LengthBit = sig.Length,

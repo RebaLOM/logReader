@@ -72,7 +72,7 @@ namespace logReader.Processing
             var matchedDevices = seenIDs.Select(id => deviceByID.GetValueOrDefault(id)).ToHashSet();
             var activeDevices = devices.Where(matchedDevices.Contains).ToList();
             var activeBlocks = CanLogProcessor.ActiveCompositeBlocks(composites, settings.Filter, seenIDs);
-            var outputColumns = settings.Filter.BuildColumns(activeDevices.Concat(activeBlocks));
+            var outputColumns = settings.Filter.BuildColumns(activeDevices.Concat(activeBlocks), settings.IncludeSignalDescriptions);
             if (outputColumns.Count == 0 && !settings.CollectDtc)
                 return context.Fail("Нет совпадающих устройств — проверьте файл посылок.");
 
@@ -86,6 +86,7 @@ namespace logReader.Processing
                 for (int f = 0; f < inputs.Count; f++)
                 {
                     var (csvPath, encoding, columns, period) = inputs[f];
+                    var clock = settings.UseWorktableDate ? WorktableClock.ForFile(csvPath, context) : null;
                     string fileName = Path.GetFileName(csvPath);
                     if (inputs.Count > 1)
                         context.Log($"--- {fileName} ---");
@@ -108,7 +109,7 @@ namespace logReader.Processing
                     {
                         string[] parts = row.Line.Split(';');
                         step++;
-                        string timeText = MatrixCsvLogParser.FormatTimeWithMs(row.Time);
+                        string timeText = clock?.Format(row.Time) ?? MatrixCsvLogParser.FormatTimeWithMs(row.Time);
 
                         foreach (var column in columns)
                         {

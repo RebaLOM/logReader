@@ -53,21 +53,29 @@ namespace logReader
 
         // Единый план колонок для заголовков и данных всех форматов вывода:
         // устройство без активных параметров не выводится вовсе.
-        public List<OutputColumnGroup> BuildColumns(IEnumerable<Device> devices)
+        public List<OutputColumnGroup> BuildColumns(IEnumerable<Device> devices, bool includeSignalDescriptions = true)
         {
             var groups = new List<OutputColumnGroup>();
             foreach (var device in devices)
             {
                 int[] active = GetActiveParams(device);
                 if (active.Length > 0)
-                    groups.Add(new OutputColumnGroup(device, active));
+                    groups.Add(new OutputColumnGroup(device, active, includeSignalDescriptions));
             }
             return groups;
         }
     }
 
-    public sealed record OutputColumnGroup(Device Device, int[] ParamIndexes)
+    public sealed record OutputColumnGroup(Device Device, int[] ParamIndexes, bool IncludeSignalDescriptions = true)
     {
-        public IEnumerable<string> Headers => ParamIndexes.Select(i => Device.Headers[i]);
+        public IEnumerable<string> Headers => ParamIndexes.Select(Header);
+
+        public string Header(int index)
+        {
+            string name = Device.Headers[index];
+            if (!IncludeSignalDescriptions || Device is not DynamicDevice device) return name;
+            string description = device.Instructions[index].Description;
+            return string.IsNullOrWhiteSpace(description) ? name : $"{name} ({description})";
+        }
     }
 }

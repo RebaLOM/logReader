@@ -28,6 +28,7 @@ namespace logReader
             public double Offset { get; init; }
             public double Scale { get; init; }
             public string Unit { get; init; }
+            public string Description { get; init; }
         }
 
         public static bool TryParseStartMsg(string line, out MessageHeader header)
@@ -107,7 +108,8 @@ namespace logReader
                 IsLittleEndian = byteOrderFlag != 0,
                 Offset = offset,
                 Scale = scale,
-                Unit = parts[10].Trim()
+                Unit = parts[10].Trim(),
+                Description = string.Join(",", parts.Skip(11)).Trim().TrimEnd(',').Trim()
             };
             return true;
         }
@@ -160,6 +162,7 @@ namespace logReader
                 Min = physMin,
                 Max = physMax,
                 Unit = fields.Unit ?? "",
+                Description = fields.Description ?? "",
                 OriginName = fields.Name
             };
         }
@@ -199,7 +202,7 @@ namespace logReader
                 FormatDbfNumber(signal.Offset),
                 FormatDbfNumber(signal.Factor),
                 signal.Unit ?? "",
-                "",
+                signal.Description,
                 "") + ",";
         }
 

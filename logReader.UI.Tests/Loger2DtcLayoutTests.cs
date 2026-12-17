@@ -326,6 +326,7 @@ public sealed class Loger2DtcLayoutTests
             {
                 Field<ComboBox>(form, "_comboOutputFormat"), Field<ComboBox>(form, "_comboBatchMode"),
                 Field<CheckBox>(form, "_chkIncludeDeviceIdRow"), Field<ComboBox>(form, "_comboDtcInclusion"),
+                Field<CheckBox>(form, "_chkSignalDescriptions"), Field<CheckBox>(form, "_chkWorktableDate"),
                 Field<NumericUpDown>(form, "_numDtcTimeout"), Field<CheckedListBox>(form, "_formatsList"),
                 Assert.IsType<Button>(form.AcceptButton), Assert.IsType<Button>(form.CancelButton)
             };

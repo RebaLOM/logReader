@@ -113,7 +113,7 @@ namespace logReader.Processing
                 activeFrames, options.BlockStartIndex, options.BlockPeriodMs, targetIds, context.Log);
 
             var outputDevices = CompositeOutput.WithComposites(devices, composites);
-            var columns = DstConnectCsvWriter.BuildColumns(outputDevices, filter);
+            var columns = DstConnectCsvWriter.BuildColumns(outputDevices, filter, settings.IncludeSignalDescriptions);
             if (columns.Count == 0 && !includeDtc)
                 return context.Fail("Нет активных параметров для вывода.");
 
