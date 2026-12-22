@@ -188,9 +188,9 @@ namespace logReader.Processing
             try
             {
                 if (settings.Format == OutputFormat.Xlsx)
-                    WriteExcel(columns, data.TimeKind, outputPath, sheetName, settings.IncludeDeviceIdHeaderRow, context, dtcRows, settings.DtcDisplayFormat);
+                    WriteExcel(columns, data.TimeKind, outputPath, sheetName, settings.IncludeDeviceIdHeaderRow, context, dtcRows, settings.DtcDisplayFormat, settings.SingleDtcColumn);
                 else
-                    WriteCsv(columns, data.TimeKind, outputPath, settings.IncludeDeviceIdHeaderRow, context, dtcRows, settings.DtcDisplayFormat);
+                    WriteCsv(columns, data.TimeKind, outputPath, settings.IncludeDeviceIdHeaderRow, context, dtcRows, settings.DtcDisplayFormat, settings.SingleDtcColumn);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -209,7 +209,7 @@ namespace logReader.Processing
             bool includeDeviceIdRow,
             ProcessingContext context,
             List<(double Time, DtcSnapshot Snapshot)>? dtcRows,
-            DtcDisplayFormat dtcDisplayFormat)
+            DtcDisplayFormat dtcDisplayFormat, bool singleDtcColumn)
         {
             int headerRows = ExcelLayoutBuilder.HeaderRowCount(includeDeviceIdRow);
             int dataCapacity = Math.Max(1, ExcelLayoutBuilder.RowsPerSheet - headerRows);
@@ -228,7 +228,7 @@ namespace logReader.Processing
                 var ws = workbook.Worksheets.Add(ExcelLayoutBuilder.SheetNameForPart(sheetName, part + 1));
                 int firstDataRow = ExcelLayoutBuilder.BuildTimeSeriesHeaders(ws, groups, includeDeviceIdRow);
                 if (dtcRows != null)
-                    DtcOutput.WriteHeaders(ws, 1 + groups.Sum(g => 1 + g.ParamIndexes.Length), includeDeviceIdRow, true);
+                    DtcOutput.WriteHeaders(ws, 1 + groups.Sum(g => 1 + g.ParamIndexes.Length), includeDeviceIdRow, true, singleColumn: singleDtcColumn);
 
                 int col = 1;
                 foreach (var (group, series) in columns)
@@ -249,7 +249,7 @@ namespace logReader.Processing
                         if ((r & 1023) == 0) context.ThrowIfCancellationRequested();
                         int excelRow = firstDataRow + r - dataStart;
                         ws.Cell(excelRow, col).Value = dtcRows[r].Time;
-                        DtcOutput.WriteFields(ws, excelRow, col + 1, dtcRows[r].Snapshot, dtcDisplayFormat);
+                        DtcOutput.WriteFields(ws, excelRow, col + 1, dtcRows[r].Snapshot, dtcDisplayFormat, singleDtcColumn);
                     }
                     if (timeFormat != null && dataEnd > dataStart && dataStart < dtcRows.Count)
                         ws.Range(firstDataRow, col, firstDataRow + Math.Min(dataEnd, dtcRows.Count) - dataStart - 1, col)
@@ -279,7 +279,7 @@ namespace logReader.Processing
             bool includeDeviceIdRow,
             ProcessingContext context,
             List<(double Time, DtcSnapshot Snapshot)>? dtcRows,
-            DtcDisplayFormat dtcDisplayFormat)
+            DtcDisplayFormat dtcDisplayFormat, bool singleDtcColumn)
         {
             SafeFileWriter.Write(outputPath, tmp =>
             {
@@ -294,7 +294,7 @@ namespace logReader.Processing
                         for (int i = 0; i < group.ParamIndexes.Length; i++)
                             idRow.Add("");
                     }
-                    if (dtcRows != null) idRow.AddRange(new[] { "DTC" }.Concat(Enumerable.Repeat("", DtcOutput.Headers.Length)));
+                    if (dtcRows != null) idRow.AddRange(new[] { "DTC" }.Concat(Enumerable.Repeat("", DtcOutput.GetHeaders(singleDtcColumn).Length)));
                     CsvOutput.WriteRow(writer, idRow);
                 }
 
@@ -307,7 +307,7 @@ namespace logReader.Processing
                 if (dtcRows != null)
                 {
                     headerRow.Add("Время DTC");
-                    headerRow.AddRange(DtcOutput.Headers);
+                    headerRow.AddRange(DtcOutput.GetHeaders(singleDtcColumn));
                 }
                 CsvOutput.WriteRow(writer, headerRow);
 
@@ -336,9 +336,9 @@ namespace logReader.Processing
                         if (r < dtcRows.Count)
                         {
                             row.Add(TimeAxisFormat.FormatCsv(dtcRows[r].Time, timeKind));
-                            row.AddRange(DtcOutput.Fields(dtcRows[r].Snapshot, dtcDisplayFormat));
+                            row.AddRange(DtcOutput.Fields(dtcRows[r].Snapshot, dtcDisplayFormat, singleDtcColumn));
                         }
-                        else row.AddRange(Enumerable.Repeat("", 1 + DtcOutput.Headers.Length));
+                        else row.AddRange(Enumerable.Repeat("", 1 + DtcOutput.GetHeaders(singleDtcColumn).Length));
                     }
                     CsvOutput.WriteRow(writer, row);
                 }

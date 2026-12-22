@@ -53,7 +53,7 @@ namespace logReader.Processing
             bool includeDeviceIdHeaderRow,
             ProcessingContext context,
             IReadOnlyDictionary<DstConnectSnapshotRow, DtcSnapshot>? dtcStates = null,
-            DtcDisplayFormat dtcDisplayFormat = DtcDisplayFormat.Compact)
+            DtcDisplayFormat dtcDisplayFormat = DtcDisplayFormat.Compact, bool singleDtcColumn = false)
         {
             try
             {
@@ -71,13 +71,13 @@ namespace logReader.Processing
                             idRow.Add(ReferenceEquals(col.Device, lastDevice) ? "" : CsvOutput.Text(col.Device.ID));
                             lastDevice = col.Device;
                         }
-                        if (dtcStates != null) idRow.AddRange(Enumerable.Repeat("", DtcOutput.Headers.Length));
+                        if (dtcStates != null) idRow.AddRange(Enumerable.Repeat("", DtcOutput.GetHeaders(singleDtcColumn).Length));
                         CsvOutput.WriteRow(writer, idRow);
                     }
 
                     var headerRow = new List<string> { "Time", "Step" };
                     headerRow.AddRange(columns.Select(c => CsvOutput.Text(c.Header)));
-                    if (dtcStates != null) headerRow.AddRange(DtcOutput.Headers);
+                    if (dtcStates != null) headerRow.AddRange(DtcOutput.GetHeaders(singleDtcColumn));
                     CsvOutput.WriteRow(writer, headerRow);
 
                     var line = new List<string>(columns.Count + 2);
@@ -92,7 +92,7 @@ namespace logReader.Processing
                         foreach (var col in columns)
                             line.Add(FormatValue(row.Values[col.Index]));
                         if (dtcStates != null)
-                            line.AddRange(DtcOutput.Fields(dtcStates.TryGetValue(row, out var dtc) ? dtc : null, dtcDisplayFormat));
+                            line.AddRange(DtcOutput.Fields(dtcStates.TryGetValue(row, out var dtc) ? dtc : null, dtcDisplayFormat, singleDtcColumn));
                         CsvOutput.WriteRow(writer, line);
                     }
                 }, cancellationToken: context.CancellationToken);

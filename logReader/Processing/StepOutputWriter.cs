@@ -15,6 +15,7 @@ namespace logReader.Processing
         private readonly bool _includeDeviceIdRow;
         private readonly bool _includeDtc;
         private readonly bool _autoIncludeDtc;
+        private readonly bool _singleDtcColumn;
         private readonly DtcDisplayFormat _dtcDisplayFormat;
         private readonly ProcessingContext _context;
         private bool _hasDtcCodes;
@@ -35,7 +36,7 @@ namespace logReader.Processing
 
         public StepOutputWriter(string outputPath, OutputFormat format, IReadOnlyList<OutputColumnGroup> columns, bool includeDeviceIdRow,
             bool includeDtc = false, bool autoIncludeDtc = false, DtcDisplayFormat dtcDisplayFormat = DtcDisplayFormat.Compact,
-            ProcessingContext? context = null, IReadOnlyList<string>? preamble = null)
+            ProcessingContext? context = null, IReadOnlyList<string>? preamble = null, bool singleDtcColumn = false)
         {
             _outputPath = outputPath;
             _columns = columns;
@@ -43,6 +44,7 @@ namespace logReader.Processing
             _includeDeviceIdRow = includeDeviceIdRow;
             _includeDtc = includeDtc;
             _autoIncludeDtc = autoIncludeDtc;
+            _singleDtcColumn = singleDtcColumn;
             _dtcDisplayFormat = dtcDisplayFormat;
             _context = context ?? new ProcessingContext();
 
@@ -75,7 +77,12 @@ namespace logReader.Processing
 
         public void WriteRow(int step, string time, DtcSnapshot? dtc = null)
         {
-            _hasDtcCodes |= DtcOutput.HasCodes(dtc);
+            if (!_hasDtcCodes && DtcOutput.HasCodes(dtc))
+            {
+                if (_workbook != null && _autoIncludeDtc && !_includeDtc && _singleDtcColumn)
+                    FillEarlierDtcRows(_workbook);
+                _hasDtcCodes = true;
+            }
             if (_sheet != null)
             {
                 if (_excelRow > ExcelLayoutBuilder.RowsPerSheet)
@@ -87,7 +94,7 @@ namespace logReader.Processing
                 foreach (var group in _columns)
                     foreach (int idx in group.ParamIndexes)
                         ExcelLayoutBuilder.SetCellValue(_sheet.Cell(_excelRow, col++), group.Device, idx);
-                if (HasDtcColumns) DtcOutput.WriteFields(_sheet, _excelRow, col, dtc, _dtcDisplayFormat);
+                if (HasDtcColumns) DtcOutput.WriteFields(_sheet, _excelRow, col, dtc, _dtcDisplayFormat, _singleDtcColumn);
                 _excelRow++;
             }
             else
@@ -99,12 +106,26 @@ namespace logReader.Processing
                 foreach (var group in _columns)
                     foreach (int idx in group.ParamIndexes)
                         _row.Add(group.Device.FormatValue(idx));
-                if (_includeDtc) _row.AddRange(DtcOutput.Fields(dtc, _dtcDisplayFormat));
+                if (_includeDtc) _row.AddRange(DtcOutput.Fields(dtc, _dtcDisplayFormat, _singleDtcColumn));
                 CsvOutput.WriteRow(_csv!, _row);
-                if (_dtcCsv != null) CsvOutput.WriteRow(_dtcCsv, DtcOutput.Fields(dtc, _dtcDisplayFormat));
+                if (_dtcCsv != null) CsvOutput.WriteRow(_dtcCsv, DtcOutput.Fields(dtc, _dtcDisplayFormat, _singleDtcColumn));
             }
 
             RowsWritten++;
+        }
+
+        private void FillEarlierDtcRows(XLWorkbook workbook)
+        {
+            int column = 3 + _columns.Sum(group => group.ParamIndexes.Length);
+            string zeros = DtcOutput.Fields(null, _dtcDisplayFormat, singleColumn: true).Single();
+            foreach (var sheet in workbook.Worksheets)
+            {
+                int first = 1 + ExcelLayoutBuilder.HeaderRowCount(_includeDeviceIdRow)
+                    + (sheet.Position == 1 ? _preamble.Count : 0);
+                int last = sheet.Position == SheetCount ? _excelRow - 1 : ExcelLayoutBuilder.RowsPerSheet;
+                if (first <= last)
+                    sheet.Range(first, column, last, column).Value = zeros;
+            }
         }
 
         public void Complete()
@@ -118,7 +139,7 @@ namespace logReader.Processing
                     {
                         if (HasDtcColumns && !_includeDtc)
                             DtcOutput.WriteHeaders(ws, 3 + _columns.Sum(c => c.ParamIndexes.Length), _includeDeviceIdRow, false,
-                                rowOffset: ws.Position == 1 ? _preamble.Count : 0);
+                                rowOffset: ws.Position == 1 ? _preamble.Count : 0, singleColumn: _singleDtcColumn);
                         ExcelLayoutBuilder.AutoFitColumns(ws);
                         ExcelLayoutBuilder.EnsureStepColumnMinWidth(ws);
                     }
@@ -152,7 +173,7 @@ namespace logReader.Processing
         }
 
         // Numeric CSV remains untouched if no DTC is found. Otherwise add the
-        // six spooled text fields after reading each complete (possibly multiline)
+        // spooled text fields after reading each complete (possibly multiline)
         // CSV record, so quoted parameter headings are preserved verbatim.
         private void CompleteAutomaticCsv()
         {
@@ -175,7 +196,7 @@ namespace logReader.Processing
                         merged.Write(CsvOutput.Delimiter);
                         if (recordIndex < headerRows)
                             merged.Write(string.Join(CsvOutput.Delimiter, recordIndex == headerRows - 1
-                                ? DtcOutput.Headers : Enumerable.Repeat("", DtcOutput.Headers.Length)));
+                                ? DtcOutput.GetHeaders(_singleDtcColumn) : Enumerable.Repeat("", DtcOutput.GetHeaders(_singleDtcColumn).Length)));
                         else
                             merged.Write(diagnostics.ReadLine() ?? throw new InvalidDataException("Нарушено соответствие строк DTC."));
                         merged.WriteLine();
@@ -228,7 +249,7 @@ namespace logReader.Processing
             }
             _excelRow = ExcelLayoutBuilder.BuildStepLogHeaders(_sheet, _columns, _includeDeviceIdRow, preambleRows);
             if (_includeDtc)
-                DtcOutput.WriteHeaders(_sheet, 3 + _columns.Sum(c => c.ParamIndexes.Length), _includeDeviceIdRow, false, preambleRows);
+                DtcOutput.WriteHeaders(_sheet, 3 + _columns.Sum(c => c.ParamIndexes.Length), _includeDeviceIdRow, false, preambleRows, _singleDtcColumn);
             SheetCount = _sheetPart;
             _sheetPart++;
         }
@@ -265,14 +286,14 @@ namespace logReader.Processing
                     for (int i = 1; i < group.ParamIndexes.Length; i++)
                         idRow.Add("");
                 }
-                if (_includeDtc) idRow.AddRange(Enumerable.Repeat("", DtcOutput.Headers.Length));
+                if (_includeDtc) idRow.AddRange(Enumerable.Repeat("", DtcOutput.GetHeaders(_singleDtcColumn).Length));
                 CsvOutput.WriteRow(_csv!, idRow);
             }
 
             var headerRow = new List<string> { "Шаг", "Время" };
             foreach (var group in _columns)
                 headerRow.AddRange(group.Headers.Select(CsvOutput.Text));
-            if (_includeDtc) headerRow.AddRange(DtcOutput.Headers);
+            if (_includeDtc) headerRow.AddRange(DtcOutput.GetHeaders(_singleDtcColumn));
             CsvOutput.WriteRow(_csv!, headerRow);
         }
     }

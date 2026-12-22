@@ -31,7 +31,7 @@ public sealed class DisplaySettingsTests
         var expected = new DisplaySettings
         {
             DtcFormat = format, DtcInclusion = (DtcInclusionMode)mode, MatrixCsvPeriodMs = 15,
-            UseWorktableDate = true, IncludeSignalDescriptions = false
+            UseWorktableDate = true, IncludeSignalDescriptions = false, SingleDtcColumn = true
         };
 
         new DisplaySettingsStore(path).Save(expected);
@@ -123,7 +123,9 @@ public sealed class DisplaySettingsTests
         Assert.Equal(0, format.SelectedIndex);
         Assert.Equal("12345.0", format.Items[0]);
         Assert.Equal("SPN 12345 / FMI 0", format.Items[1]);
-        Assert.Empty(Descendants(form).OfType<CheckBox>());
+        var single = Find<CheckBox>(form, "singleDtcColumn");
+        Assert.False(single.Checked);
+        Assert.Equal("Выводить DTC в одном столбце", single.Text);
     });
 
     [Fact]
@@ -134,6 +136,7 @@ public sealed class DisplaySettingsTests
         form.Show();
         Find<ComboBox>(form, "dtcDisplayFormat").SelectedIndex = 0;
 
+        Find<CheckBox>(form, "singleDtcColumn").Checked = true;
         Find<Button>(form, "displaySettingsCancel").PerformClick();
 
         Assert.Equal(previous, form.SelectedSettings);
@@ -151,9 +154,10 @@ public sealed class DisplaySettingsTests
         Find<ComboBox>(form, "dtcDisplayFormat").SelectedIndex = 1;
         Assert.Equal(previous, form.SelectedSettings);
 
+        Find<CheckBox>(form, "singleDtcColumn").Checked = true;
         Find<Button>(form, "displaySettingsOk").PerformClick();
 
-        Assert.Equal(previous with { DtcFormat = DtcDisplayFormat.Detailed }, form.SelectedSettings);
+        Assert.Equal(previous with { DtcFormat = DtcDisplayFormat.Detailed, SingleDtcColumn = true }, form.SelectedSettings);
     });
 
     [Theory]

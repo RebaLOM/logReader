@@ -9,6 +9,7 @@ internal enum DtcInclusionMode
 
 internal sealed record DisplaySettings
 {
+    public bool SingleDtcColumn { get; init; }
     public DtcDisplayFormat DtcFormat { get; init; } = DtcDisplayFormat.Compact;
     public DtcInclusionMode DtcInclusion { get; init; } = DtcInclusionMode.Auto;
     public int? MatrixCsvPeriodMs { get; init; }

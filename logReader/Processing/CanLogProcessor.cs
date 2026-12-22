@@ -41,7 +41,7 @@ namespace logReader.Processing
                 return context.Fail("Нет совпадающих устройств — проверьте файл посылок.");
 
             using var writer = new StepOutputWriter(outputPath, settings.Format, columns, settings.IncludeDeviceIdHeaderRow,
-                settings.IncludeDtc, settings.AutoIncludeDtc, settings.DtcDisplayFormat, context);
+                settings.IncludeDtc, settings.AutoIncludeDtc, settings.DtcDisplayFormat, context, singleDtcColumn: settings.SingleDtcColumn);
             var dtc = settings.CollectDtc ? new DtcRowCollector(settings.DtcTimeoutMs) : null;
             var dtcTime = settings.CollectDtc ? new StepTimeTracker() : null;
             var clock = settings.UseWorktableDate ? WorktableClock.ForFile(csvPath, context) : null;

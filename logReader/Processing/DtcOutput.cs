@@ -8,30 +8,39 @@ internal static class DtcOutput
     internal static readonly string[] Headers =
         ["DTC1", "DTC2", "DTC3", "DTC4", "DTC5", "DTC6"];
 
+    private static readonly string[] SingleHeader = ["DTC"];
+    internal static string[] GetHeaders(bool singleColumn) => singleColumn ? SingleHeader : Headers;
+
     internal static bool HasCodes(DtcSnapshot? snapshot)
         => snapshot?.Slots.Any(slot => slot.IsKnown && slot.Code.HasValue) == true;
 
-    internal static IEnumerable<string> Fields(DtcSnapshot? snapshot, DtcDisplayFormat format = DtcDisplayFormat.Compact)
+    internal static IEnumerable<string> Fields(DtcSnapshot? snapshot, DtcDisplayFormat format = DtcDisplayFormat.Compact, bool singleColumn = false)
     {
+        if (singleColumn)
+        {
+            yield return string.Join(", ", Fields(snapshot, format).Select(value => value.Length == 0 ? "0" : value));
+            yield break;
+        }
         snapshot ??= DtcSnapshot.Unknown(0);
         for (int i = 0; i < 6; i++)
             yield return i < snapshot.Slots.Count && snapshot.Slots[i].IsKnown
                 ? snapshot.Slots[i].Code?.ToDisplayString(format) ?? "" : "";
     }
 
-    internal static void WriteHeaders(IXLWorksheet sheet, int startColumn, bool includeDeviceId, bool timeColumn, int rowOffset = 0)
+    internal static void WriteHeaders(IXLWorksheet sheet, int startColumn, bool includeDeviceId, bool timeColumn, int rowOffset = 0, bool singleColumn = false)
     {
         int headerRow = rowOffset + ExcelLayoutBuilder.HeaderRowCount(includeDeviceId);
-        int width = Headers.Length + (timeColumn ? 1 : 0);
+        var names = GetHeaders(singleColumn);
+        int width = names.Length + (timeColumn ? 1 : 0);
         var color = ExcelLayoutBuilder.DeviceColors[0];
         if (includeDeviceId)
         {
             int idRow = rowOffset + 1;
-            sheet.Range(idRow, startColumn, idRow, startColumn + width - 1).Merge();
+            if (width > 1) sheet.Range(idRow, startColumn, idRow, startColumn + width - 1).Merge();
             sheet.Cell(idRow, startColumn).Value = "DTC";
             ExcelLayoutBuilder.ApplyDeviceIdHeaderStyle(sheet.Cell(idRow, startColumn), color);
         }
-        var headers = timeColumn ? new[] { "Время DTC" }.Concat(Headers) : Headers;
+        var headers = timeColumn ? new[] { "Время DTC" }.Concat(names) : names;
         foreach (string header in headers)
         {
             sheet.Cell(headerRow, startColumn).Value = header;
@@ -39,9 +48,9 @@ internal static class DtcOutput
         }
     }
 
-    internal static void WriteFields(IXLWorksheet sheet, int row, int startColumn, DtcSnapshot? snapshot, DtcDisplayFormat format = DtcDisplayFormat.Compact)
+    internal static void WriteFields(IXLWorksheet sheet, int row, int startColumn, DtcSnapshot? snapshot, DtcDisplayFormat format = DtcDisplayFormat.Compact, bool singleColumn = false)
     {
-        foreach (string text in Fields(snapshot, format))
+        foreach (string text in Fields(snapshot, format, singleColumn))
         {
             // Explicit string assignment keeps SPN/FMI out of Excel's numeric/date conversion.
             var cell = sheet.Cell(row, startColumn++);

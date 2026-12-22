@@ -7,6 +7,49 @@ namespace logReader.Tests;
 
 public sealed class DtcDisplaySettingsTests
 {
+    [Theory]
+    [InlineData(DtcDisplayFormat.Compact, "32771.0, 0, 12345.2, 0, 32771.0, 0")]
+    [InlineData(DtcDisplayFormat.Detailed, "SPN 32771 / FMI 0, 0, SPN 12345 / FMI 2, 0, SPN 32771 / FMI 0, 0")]
+    public void Single_column_preserves_positions_and_duplicate_codes(DtcDisplayFormat format, string expected)
+    {
+        var first = DtcSlot.Present(new DtcCode(32771, 0));
+        var snapshot = new DtcSnapshot(0, [first, DtcSlot.Empty, DtcSlot.Present(new DtcCode(12345, 2)),
+            DtcSlot.Unknown, first, DtcSlot.Empty], null, false, "");
+        Assert.Equal(expected, Assert.Single(DtcOutput.Fields(snapshot, format, singleColumn: true)));
+        Assert.Equal("0, 0, 0, 0, 0, 0", Assert.Single(DtcOutput.Fields(null, format, singleColumn: true)));
+    }
+
+    [Theory]
+    [InlineData("matrix", OutputFormat.Xlsx)]
+    [InlineData("step", OutputFormat.Csv)]
+    [InlineData("asc", OutputFormat.Xlsx)]
+    [InlineData("canfox", OutputFormat.Csv)]
+    [InlineData("trc", OutputFormat.CsvDstConnect)]
+    public void Single_column_export_writes_six_positions_in_one_cell(string kind, OutputFormat format)
+    {
+        using var dir = new TempDir();
+        string output = dir.File(format == OutputFormat.Xlsx ? "out.xlsx" : "out.csv");
+        var result = new LogProcessingService().ProcessSingleFile(WriteInput(dir, kind, true), output, Devices(dir),
+            new OutputSettings { Format = format, SingleDtcColumn = true }, new ProcessingContext());
+        Assert.True(result.Success, result.Error);
+        const string expected = "32770.0, 100.10, 0, 0, 0, 0";
+        if (format == OutputFormat.Xlsx)
+        {
+            using var book = new XLWorkbook(output);
+            var sheet = book.Worksheet(1);
+            int column = sheet.LastColumnUsed()!.ColumnNumber();
+            Assert.Equal("DTC", sheet.Cell(1, column).GetString());
+            Assert.Contains(sheet.Column(column).CellsUsed(), cell => cell.GetString() == expected);
+            if (kind == "matrix") Assert.Equal("0, 0, 0, 0, 0, 0", sheet.Cell(2, column).GetString());
+        }
+        else
+        {
+            string[] lines = File.ReadAllLines(output);
+            Assert.EndsWith(";DTC", lines[0]);
+            Assert.Contains(lines, line => line.EndsWith(";" + expected));
+        }
+    }
+
     public static IEnumerable<object[]> Formats()
     {
         foreach (string kind in new[] { "trc", "asc", "canfox", "matrix", "step" })

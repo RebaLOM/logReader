@@ -25,7 +25,7 @@ internal sealed class DisplaySettingsForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 4,
+            RowCount = 5,
             Margin = Padding.Empty,
             MinimumSize = new Size(560, 0)
         };
@@ -62,6 +62,16 @@ internal sealed class DisplaySettingsForm : Form
             Margin = new Padding(0, 0, 0, 18)
         }, 0, 2);
 
+        var singleColumn = new CheckBox
+        {
+            Name = "singleDtcColumn",
+            Text = "Выводить DTC в одном столбце",
+            AutoSize = true,
+            Checked = SelectedSettings.SingleDtcColumn,
+            Margin = new Padding(0, 0, 0, 18)
+        };
+        root.Controls.Add(singleColumn, 0, 3);
+
         var buttons = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -93,11 +103,12 @@ internal sealed class DisplaySettingsForm : Form
         };
         ok.Click += (_, _) => SelectedSettings = SelectedSettings with
         {
+            SingleDtcColumn = singleColumn.Checked,
             DtcFormat = format.SelectedIndex == 1 ? DtcDisplayFormat.Detailed : DtcDisplayFormat.Compact
         };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(ok);
-        root.Controls.Add(buttons, 0, 3);
+        root.Controls.Add(buttons, 0, 4);
 
         Controls.Add(root);
         AcceptButton = ok;

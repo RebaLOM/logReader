@@ -77,7 +77,7 @@ namespace logReader.Processing
                 return context.Fail("Нет совпадающих устройств — проверьте файл посылок.");
 
             using var writer = new StepOutputWriter(outputPath, settings.Format, outputColumns, settings.IncludeDeviceIdHeaderRow,
-                settings.IncludeDtc, settings.AutoIncludeDtc, settings.DtcDisplayFormat, context, preamble);
+                settings.IncludeDtc, settings.AutoIncludeDtc, settings.DtcDisplayFormat, context, preamble, settings.SingleDtcColumn);
             int step = 0;
             Span<int> msgBytes = stackalloc int[8];
 

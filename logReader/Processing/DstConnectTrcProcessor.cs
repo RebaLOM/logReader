@@ -195,7 +195,7 @@ namespace logReader.Processing
                 return context.Fail("Нет колонок для CSV ДСТ — в логе нет посылок из файла устройств.");
 
             return DstConnectCsvWriter.Write(
-                outputPath, startTime, outputColumns, tracker.Rows, settings.IncludeDeviceIdHeaderRow, context.Slice(0.9, 0.1), dtcStates, settings.DtcDisplayFormat);
+                outputPath, startTime, outputColumns, tracker.Rows, settings.IncludeDeviceIdHeaderRow, context.Slice(0.9, 0.1), dtcStates, settings.DtcDisplayFormat, settings.SingleDtcColumn);
         }
 
         private static void PushValues(
