@@ -14,7 +14,7 @@ internal sealed class DbfSignalReviewForm : Form
     private readonly CheckBox _save = new()
     {
         Name = "saveDbfCopy", Text = "Сохранить исправленную копию DBF…",
-        AutoSize = true, Enabled = false, Anchor = AnchorStyles.Left
+        AutoSize = true, Enabled = false, Anchor = AnchorStyles.Left, Tag = "surface-alt"
     };
     private readonly Button _next = new() { AutoSize = true, MinimumSize = new Size(205, 36), Tag = "primary" };
     private readonly Label _source = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };

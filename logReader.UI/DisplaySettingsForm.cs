@@ -67,6 +67,7 @@ internal sealed class DisplaySettingsForm : Form
             Name = "singleDtcColumn",
             Text = "Выводить DTC в одном столбце",
             AutoSize = true,
+            Tag = "background",
             Checked = SelectedSettings.SingleDtcColumn,
             Margin = new Padding(0, 0, 0, 18)
         };

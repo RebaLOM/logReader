@@ -182,6 +182,11 @@ public sealed class DisplaySettingsTests
                     Assert.True(label.Height >= label.PreferredSize.Height, $"Clipped label: {label.Text}");
             }
             Assert.Equal(ThemeManager.Current.Background, form.BackColor);
+            var single = Find<CheckBox>(form, "singleDtcColumn");
+            Assert.Equal(single.Parent!.BackColor, single.BackColor);
+            single.Checked = true;
+            Assert.True(single.Checked);
+            Assert.Equal(single.Parent.BackColor, single.BackColor);
             var combo = Find<ComboBox>(form, "dtcDisplayFormat");
             Assert.Equal(ThemeManager.Mode == ThemeMode.Light ? ThemeManager.Current.SurfaceAlt : ThemeManager.Current.Surface, combo.BackColor);
             Assert.Equal(ThemeManager.Current.Accent, Find<Button>(form, "displaySettingsOk").BackColor);

@@ -6,9 +6,13 @@ namespace logReader.UI.Tests;
 [Collection("DTC UI")]
 public sealed class DialogViewportTests
 {
-    [Fact]
-    public void Dbf_review_never_preselects_a_change_and_enables_copy_only_for_selected_rows() => Run(() =>
+    [Theory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public void Dbf_review_never_preselects_a_change_and_enables_copy_only_for_selected_rows(string theme) => Run(() =>
     {
+        ThemeMode previous = ThemeManager.Mode;
+        ThemeManager.SetMode(Enum.Parse<ThemeMode>(theme), persist: false);
         string folder = Directory.CreateTempSubdirectory("loger-dbf-ui-").FullName;
         try
         {
@@ -29,8 +33,10 @@ public sealed class DialogViewportTests
             AssertVisible(form, Assert.IsType<Button>(form.CancelButton));
             Assert.Empty(form.SelectedLines);
             Assert.False(copy.Enabled);
+            Assert.Equal(copy.Parent!.BackColor, copy.BackColor);
             grid.Rows[0].Cells[0].Value = true;
             Assert.True(copy.Enabled);
+            Assert.Equal(copy.Parent.BackColor, copy.BackColor);
             Assert.Equal(1, Assert.Single(form.SelectedLines));
             copy.Checked = true;
             grid.Rows[0].Cells[0].Value = false;
@@ -39,7 +45,11 @@ public sealed class DialogViewportTests
             Assert.IsType<Button>(form.AcceptButton).PerformClick();
             Assert.Equal(DialogResult.OK, form.DialogResult);
         }
-        finally { Directory.Delete(folder, recursive: true); }
+        finally
+        {
+            ThemeManager.SetMode(previous, persist: false);
+            Directory.Delete(folder, recursive: true);
+        }
     });
 
     [Theory]
