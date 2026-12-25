@@ -19,6 +19,13 @@ $taskProcess = $null
 $taskWindow = $null
 $taskFailure = $null
 
+function Get-AssemblyHash([string]$Path) {
+    # Single-file publishes embed both assemblies in the already hashed executable.
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    }
+}
+
 function Wait-Condition([scriptblock]$Condition, [string]$Description, [int]$TimeoutMs = 15000) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     while (-not (& $Condition)) {
@@ -204,8 +211,8 @@ finally {
         if (-not $taskProcess.WaitForExit(5000)) { $taskProcess.Kill(); $taskProcess.WaitForExit() }
     }
     @{ app = $taskAppPath; appSha256 = (Get-FileHash -LiteralPath $taskAppPath -Algorithm SHA256).Hash;
-       uiAssemblySha256 = (Get-FileHash -LiteralPath ([IO.Path]::ChangeExtension($taskAppPath, '.dll')) -Algorithm SHA256).Hash;
-       coreAssemblySha256 = (Get-FileHash -LiteralPath (Join-Path ([IO.Path]::GetDirectoryName($taskAppPath)) 'logReader.dll') -Algorithm SHA256).Hash;
+       uiAssemblySha256 = Get-AssemblyHash ([IO.Path]::ChangeExtension($taskAppPath, '.dll'));
+       coreAssemblySha256 = Get-AssemblyHash (Join-Path ([IO.Path]::GetDirectoryName($taskAppPath)) 'logReader.dll');
        theme = $Theme; realSource = $RealSource; realDescription = $RealDescription; expectedCsvSha256 = $ExpectedCsvSha256;
        method = 'Windows UI Automation against standalone application process'; checks = @($taskChecks.ToArray());
        limitations = @('Native file dialogs, physical keyboard/mouse and sustained scrolling not exercised') } |

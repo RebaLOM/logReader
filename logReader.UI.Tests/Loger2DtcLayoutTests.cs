@@ -11,6 +11,190 @@ public sealed class DtcUiCollection;
 [Collection("DTC UI")]
 public sealed class Loger2DtcLayoutTests
 {
+    [Theory]
+    [InlineData(1024, 720)]
+    [InlineData(1280, 720)]
+    [InlineData(1366, 768)]
+    [InlineData(1920, 1080)]
+    [InlineData(2560, 1440)]
+    public void Workspace_actions_fit_common_client_sizes(int width, int height) => Run(() =>
+    {
+        using var form = new MainForm { ShowInTaskbar = false };
+        form.Show();
+        form.ClientSize = new Size(width, height);
+        Layout(form);
+        foreach (var id in new[] { "buttonCANlog", "buttonViewLog", "buttonDtcDiagnostics", "buttonDecoderSetup",
+            "buttonSaveOptions", "buttonDisplaySettings", "buttonProcess", "journalCollapse" })
+            AssertVisibleBounds(Find(form, id));
+        Assert.False(((Panel)Find(form, "sessionPage")).HorizontalScroll.Visible);
+    });
+
+    [Fact]
+    public void Conversion_cancel_preserves_existing_output_and_allows_retry() => Run(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("loger-conversion-ui-");
+        try
+        {
+            string source = Path.Combine(dir.FullName, "example.trc");
+            string output = Path.ChangeExtension(source, "asc");
+            File.WriteAllText(output, "previous");
+            const string line = "     1)        10.0  Rx     0CFF0008  8  11 00 00 00 00 00 00 00";
+            File.WriteAllLines(source, Enumerable.Repeat(line, 100000));
+            using var form = new FormatConversionDialog([new("trc_to_asc", "TRC → ASC", ".trc", ".asc")], source, _ => { });
+            form.Show();
+            using var dispatcher = new WindowsFormsSynchronizationContext();
+            // DoEvents restores a default context when its temporary loop exits.
+            // Each click must capture the same UI dispatcher as Application.Run.
+            void StartConversion()
+            {
+                var previous = SynchronizationContext.Current;
+                try
+                {
+                    SynchronizationContext.SetSynchronizationContext(dispatcher);
+                    ((Button)form.AcceptButton!).PerformClick();
+                }
+                finally { SynchronizationContext.SetSynchronizationContext(previous); }
+            }
+            Field<TextBox>(form, "_outputPathTextBox").Text = output;
+            StartConversion();
+            ((Button)form.CancelButton!).PerformClick();
+            Until(() => Field<CancellationTokenSource?>(form, "_conversion") == null);
+            Assert.True(form.Visible);
+            Assert.Contains("отменено", Find(form, "conversionStatus").Text);
+            Assert.Equal("previous", File.ReadAllText(output));
+            Assert.Equal(2, dir.GetFiles().Length);
+            File.WriteAllText(source, line);
+            StartConversion();
+            Until(() => Field<CancellationTokenSource?>(form, "_conversion") == null);
+            Assert.True(Field<Button>(form, "_openButton").Enabled, Find(form, "conversionStatus").Text);
+            Assert.NotEqual("previous", File.ReadAllText(output));
+        }
+        finally { dir.Delete(true); }
+    });
+
+    [Fact]
+    public void Rapid_description_edits_ignore_outdated_failures() => Run(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("loger-load-ui-");
+        try
+        {
+            string bad = Path.Combine(dir.FullName, "bad.xlsx"), good = Path.Combine(dir.FullName, "good.dbc");
+            File.WriteAllText(bad, "bad workbook");
+            File.WriteAllText(good, "BO_ 2365521928 A: 8 X\n SG_ A1 : 0|8@1+ (1,0) [0|255] \"\" X\n");
+            using var form = new MainForm { ShowInTaskbar = false };
+            form.Show();
+            var path = Field<TextBox>(form, "textBoxDevices");
+            path.Text = bad;
+            path.Text = good;
+            Until(() => !Field<bool>(form, "_loadingDescription"));
+            Assert.Equal("good.dbc", Find(form, "decoderName").Text);
+            Assert.DoesNotContain("Ошибка загрузки", Find(form, "textBoxLog").Text);
+        }
+        finally { dir.Delete(true); }
+    });
+
+    [Fact]
+    public void Motion_interrupts_and_reaches_the_last_target() => Run(() =>
+    {
+        using var form = new Form { ShowInTaskbar = false };
+        form.Show();
+        var motion = new Motion(form, form.Invalidate);
+        motion.Move(1f, 160);
+        Until(() => motion.Value > 0);
+        motion.Move(0f, 110);
+        Until(() => motion.Value == 0f);
+        motion.Move(1f, 120);
+        Until(() => motion.Value == 1f);
+    });
+
+    [Fact]
+    public void Destination_preview_rejects_conflicts_without_creating_folders()
+    {
+        var parent = Path.GetTempPath();
+        var input = Path.Combine(parent, "input.csv");
+        var missing = Path.Combine(parent, Guid.NewGuid().ToString("N"));
+        Assert.NotNull(MainForm.CheckDestination(input, false, OutputFormat.Csv, input));
+        Assert.NotNull(MainForm.CheckDestination(Path.Combine(missing, "output.xlsx"), false, OutputFormat.Xlsx, input));
+        Assert.Null(MainForm.CheckDestination(missing, true, OutputFormat.Csv, input));
+        Assert.False(Directory.Exists(missing));
+        Assert.NotNull(MainForm.CheckDestination(input, true, OutputFormat.Csv, input));
+        Assert.Null(MainForm.CheckDestination(Path.Combine(parent, "output.csv"), false, OutputFormat.Csv, input));
+    }
+
+    [Fact]
+    public void Compact_workspace_keeps_commands_visible_and_footer_stable() => Run(() =>
+    {
+        using var form = new MainForm { ShowInTaskbar = false };
+        form.Show();
+        form.ClientSize = new Size(1024, 720);
+        Layout(form);
+        foreach (string name in new[] { "buttonDecoderSetup", "buttonDisplaySettings", "buttonProcess" })
+            AssertVisibleBounds(Find(form, name));
+        var execution = Find(form, "executionActions");
+        Rectangle bounds = execution.Bounds;
+        Invoke(form, "SetBusy", true, "Чтение");
+        Layout(form);
+        AssertVisibleBounds(Find(form, "buttonCancel"));
+        Assert.Equal(bounds, execution.Bounds);
+        Invoke(form, "SetBusy", false, "");
+        var toggle = (Button)Find(form, "journalCollapse");
+        toggle.PerformClick();
+        Layout(form);
+        Assert.False(Find(form, "textBoxLog").Visible);
+        toggle.PerformClick();
+        Layout(form);
+        Assert.True(Find(form, "textBoxLog").Visible);
+    });
+
+    [Fact]
+    public void Display_preview_preserves_six_slots_and_reduced_motion_is_immediate() => Run(() =>
+    {
+        using var form = new DisplaySettingsForm(new DisplaySettings());
+        form.Show();
+        var single = (CheckBox)Find(form, "singleDtcColumn");
+        single.Checked = true;
+        Assert.Contains("12345.0, 0, 523.2, 0, 0, 0", Find(form, "dtcPreview").Text);
+        Assert.False(Find(form, "dtcPreview3").Visible);
+        single.Checked = false;
+        Assert.Equal("DTC3" + Environment.NewLine + "523.2", Find(form, "dtcPreview3").Text);
+        AssertVisibleBounds(Find(form, "dtcPreview6"));
+        ((CheckBox)Find(form, "reduceMotion")).Checked = true;
+        ((Button)form.AcceptButton!).PerformClick();
+        Assert.True(form.SelectedSettings.ReduceMotion);
+        var previous = Motion.Reduced;
+        try
+        {
+            Motion.Reduced = true;
+            var animation = new Motion(form, () => { });
+            animation.Move(1);
+            Assert.Equal(1f, animation.Value);
+        }
+        finally { Motion.Reduced = previous; }
+    });
+
+    [Fact]
+    public void Can_grid_accepts_keyboard_selection() => Run(() =>
+    {
+        using var grid = new CanPayloadGridControl { Mode = CanPayloadGridMode.Edit };
+        Assert.True(grid.TabStop);
+        Invoke(grid, "OnKeyDown", new KeyEventArgs(Keys.Left));
+        Invoke(grid, "OnKeyDown", new KeyEventArgs(Keys.Space));
+        Assert.Equal(1, grid.SelectionStartBit);
+        Invoke(grid, "OnKeyDown", new KeyEventArgs(Keys.Shift | Keys.Left));
+        Assert.Equal(2, grid.SelectionLength);
+    });
+
+    [Fact]
+    public void Conversion_shows_missing_file_in_its_own_dialog() => Run(() =>
+    {
+        var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            using var form = new FormatConversionDialog([new("trc_to_asc", "TRC → ASC", ".trc", ".asc")],
+            Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".trc"), _ => { });
+        form.Show();
+        ((Button)form.AcceptButton!).PerformClick();
+        Assert.Contains("не найден", Find(form, "conversionStatus").Text);
+    });
+
     [Fact]
     public void Operation_journal_wraps_long_messages_and_keeps_only_its_title_above_them() => Run(() =>
     {

@@ -54,6 +54,8 @@ internal static partial class Program
             ApplyTheme(theme);
             if (args.Contains("--scrollbars-only"))
                 return RunScrollbarAudit(assemblyPath);
+            if (args.Contains("--workspace-stress"))
+                return WorkspaceStress(iterations, theme);
             if (args.Contains("--profile-only"))
             {
                 var watch = Stopwatch.StartNew(); using var profile = Form("MainForm");
@@ -227,6 +229,39 @@ internal static partial class Program
 
     private static void CaptureExtras(Form main, string trc, string description)
     {
+        if (main.Controls.Find("buttonDisplaySettings", true).SingleOrDefault() is Button display)
+            Check("display settings preview switches between six columns and one", () =>
+                WithDialogChoice(main, DialogResult.Cancel, () => { display.PerformClick(); return 0; }, "display-settings", dialog =>
+                {
+                    if (dialog.Controls.Find("dtcPreview", true).Length == 0) return;
+                    ((ComboBox)dialog.Controls.Find("dtcDisplayFormat", true).Single()).SelectedIndex = 1;
+                    Capture(dialog, "display-settings-detailed");
+                    ((CheckBox)dialog.Controls.Find("singleDtcColumn", true).Single()).Checked = true;
+                    Capture(dialog, "display-settings-single");
+                    Require(dialog.Controls.Find("dtcPreview", true).Single().Text.Contains(", 0, "), "Empty slot lost.");
+                }));
+        if (main.Controls.Find("journalSearch", true).SingleOrDefault() is Button journal)
+            Check("journal search combines severity and text and restores all rows", () =>
+            {
+                foreach (string message in new[] { "Ошибка: отсутствует файл", "Предупреждение: нет времени", "Готово: создан файл" })
+                    main.GetType().GetMethod("Log", Members)!.Invoke(main, [message]);
+                WithDialogChoice(main, DialogResult.Cancel, () => { journal.PerformClick(); return 0; }, "journal", dialog =>
+                {
+                    var controls = Descendants(dialog).ToArray();
+                    var grid = controls.OfType<DataGridView>().Single();
+                    var level = controls.OfType<ComboBox>().Single();
+                    var search = controls.OfType<TextBox>().Single();
+                    int count = grid.RowCount;
+                    Require(count >= 3 && InViewport(search), "Missing journal entries or search field.");
+                    search.Text = "ФАЙЛ";
+                    Require(grid.RowCount == 2, "Text filter mismatch.");
+                    level.SelectedIndex = 1;
+                    Require(grid.RowCount == 1 && grid[1, 0].Value as string == "Ошибка", "Severity filter mismatch.");
+                    search.Clear();
+                    level.SelectedIndex = 0;
+                    Require(grid.RowCount == count, "Reset did not restore journal entries.");
+                });
+            });
         Check("source chooser modal can be cancelled without input changes", () =>
         {
             string before = Field<TextBox>(main, "textBoxCanLog").Text;
@@ -365,6 +400,7 @@ internal static partial class Program
             string malformed = Path.Combine(_output, "fixtures", "invalid-description.xlsx");
             File.WriteAllText(malformed, "This fixture is deliberately not an XLSX archive.");
             Field<TextBox>(main, "textBoxDevices").Text = malformed; Pump();
+            Until(() => state.ForeColor == Danger(), "background description validation", 5000);
             Require(state.ForeColor == Danger() && state.Text.Contains("загрузки"), "This input edit's fresh validation error was cleared.");
             Field<TextBox>(main, "textBoxDevices").Text = dbc; Pump();
             Require(state.ForeColor != Danger(), "Valid description edit did not clear its old error.");
@@ -616,7 +652,8 @@ internal static partial class Program
         });
     }
 
-    private static T WithDialogChoice<T>(Form owner, DialogResult choice, Func<T> action, string? captureName = null)
+    private static T WithDialogChoice<T>(Form owner, DialogResult choice, Func<T> action, string? captureName = null,
+        Action<Form>? inspect = null)
     {
         bool clicked = false; Exception? timerError = null;
         using var timer = new System.Windows.Forms.Timer { Interval = 25 };
@@ -628,6 +665,12 @@ internal static partial class Program
             try
             {
                 if (captureName != null) Capture(dialog, captureName);
+                inspect?.Invoke(dialog);
+                if (Descendants(dialog).OfType<Button>().Any(b => b.Tag as string == "danger"))
+                {
+                    Require(dialog.AcceptButton is Button { DialogResult: DialogResult.No }
+                        && dialog.CancelButton is Button { DialogResult: DialogResult.No }, "Unsafe default delete action.");
+                }
                 var button = Descendants(dialog).OfType<Button>().Single(b => b.DialogResult == choice);
                 Require(InViewport(button), "Confirmation button is clipped."); button.PerformClick(); clicked = true;
             }
