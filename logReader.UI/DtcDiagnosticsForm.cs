@@ -15,7 +15,7 @@ internal sealed class DtcDiagnosticsForm : Form
     private readonly ComboBox _fileFilter;
     private readonly Label _status;
     private readonly Label _counts;
-    private readonly ProgressBar _progress;
+    private readonly LogerProgressBar _progress;
     private readonly DataGridView _summaryGrid;
     private readonly DataGridView _episodeGrid;
     private readonly DataGridView _snapshotGrid;
@@ -23,7 +23,30 @@ internal sealed class DtcDiagnosticsForm : Form
     private readonly TabControl _detailsTabs;
     private readonly TextBox _rawData;
     private readonly TextBox _warnings;
+    internal Dictionary<string, int> DiagnosticWidths { get; } = new();
+    internal bool WidthsChanged { get; private set; }
+
+    internal void RestoreWidths(IReadOnlyDictionary<string, int>? widths)
+    {
+        if (widths == null) return;
+        foreach (var grid in new[] { _summaryGrid, _episodeGrid, _snapshotGrid })
+        foreach (DataGridViewColumn column in grid.Columns)
+        {
+            string key = $"{grid.Name}.{column.Name}";
+            if (widths.TryGetValue(key, out int width) && width is > 0 and <= 2400)
+                DiagnosticWidths[key] = width;
+        }
+    }
+
     private DtcAnalysisResult? _result;
+    private readonly Dictionary<string, DtcObservation[]> _byFile = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DtcEpisode[]> _intervals = new(StringComparer.OrdinalIgnoreCase);
+    private DtcObservation[] _allSnapshots = [];
+    private readonly Label _empty = new()
+    {
+        Name = "dtcEmpty", TextAlign = ContentAlignment.MiddleCenter, Dock = DockStyle.Fill,
+        Tag = "muted", Visible = false
+    };
     private DtcSummary[] _summaries = [];
     private DtcEpisode[] _episodes = [];
     private DtcObservation[] _observations = [];
@@ -86,7 +109,7 @@ internal sealed class DtcDiagnosticsForm : Form
         _analyzeButton.Click += async (_, _) => await AnalyzeAsync();
         _cancelButton = new Button { Name = "dtcCancel", Text = "Отмена", AutoSize = true, Enabled = false, MinimumSize = new Size(100, 34) };
         _cancelButton.Click += (_, _) => CancelAnalysis();
-        _progress = new ProgressBar { Width = 160, Height = 23, Maximum = 1000, Visible = false };
+        _progress = new LogerProgressBar { Width = 160, Height = 8, Margin = new Padding(6, 14, 6, 3), Maximum = 1000, Visible = false };
         _status = new Label { AutoSize = true, Text = "Готово к анализу", Margin = new Padding(8, 8, 3, 3) };
         actions.Controls.AddRange([_timeout, _analyzeButton, _cancelButton, _progress, _status]);
         layout.Controls.Add(actions, 0, 1);
@@ -105,12 +128,16 @@ internal sealed class DtcDiagnosticsForm : Form
         filters.Controls.Add(new Label { Text = "Файл:", AutoSize = true, Margin = new Padding(12, 6, 3, 3) });
         _fileFilter = new ComboBox
         {
-            Name = "dtcFileFilter", AccessibleName = "Фильтр по исходному файлу", Width = 450,
+            Name = "dtcFileFilter", AccessibleName = "Фильтр по исходному файлу", Width = 330,
             DropDownStyle = ComboBoxStyle.DropDownList
         };
         _fileFilter.Items.Add(new FileChoice(null, "Все файлы"));
         _fileFilter.SelectedIndex = 0;
         filters.Controls.Add(_fileFilter);
+        _search.PlaceholderText = "Код или SPN / FMI";
+        var reset = new Button { Text = "Сбросить", Name = "dtcReset", AutoSize = true };
+        reset.Click += (_, _) => { _fileFilter.SelectedIndex = 0; _search.Clear(); _search.Focus(); };
+        filters.Controls.Add(reset);
         _search.TextChanged += (_, _) => ApplyFilter();
         _fileFilter.SelectedIndexChanged += (_, _) => ApplyFilter();
         layout.Controls.Add(filters, 0, 3);
@@ -124,6 +151,16 @@ internal sealed class DtcDiagnosticsForm : Form
         _summaryGrid.CellValueNeeded += SummaryCellValueNeeded;
         _summaryGrid.CurrentCellChanged += (_, _) => { if (!_updating) UpdateDetails(); };
         split.Panel1.Controls.Add(_summaryGrid);
+        split.Panel1.Controls.Add(_empty);
+        _empty.BringToFront();
+        _summaryGrid.KeyDown += (_, e) =>
+        {
+            int index = _summaryGrid.CurrentCell?.RowIndex ?? -1;
+            if (!e.Control || e.KeyCode != Keys.C || (uint)index >= _summaries.Length) return;
+            e.SuppressKeyPress = true;
+            try { Clipboard.SetText(_summaries[index].Code.ToDisplayString(_displayFormat)); }
+            catch (System.Runtime.InteropServices.ExternalException) { System.Media.SystemSounds.Beep.Play(); }
+        };
 
         var tabs = _detailsTabs = new ThemedTabControl { Dock = DockStyle.Fill };
         var episodesTab = new TabPage("История выбранного кода");
@@ -139,7 +176,7 @@ internal sealed class DtcDiagnosticsForm : Form
         _snapshotGrid.CurrentCellChanged += (_, _) => { if (!_updating) UpdateRawData(); };
         _rawData = new TextBox
         {
-            Name = "dtcRawData", AccessibleName = "Исходные данные выбранного снимка",
+            Name = "dtcRawData", Margin = new Padding(3, 2, 3, 2), AccessibleName = "Исходные данные выбранного снимка",
             Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both,
             WordWrap = false
         };
@@ -252,12 +289,28 @@ internal sealed class DtcDiagnosticsForm : Form
                 foreach (DataGridViewColumn column in grid.Columns)
                 {
                     int share = column.Index == grid.ColumnCount - 1 ? remaining : (int)(extra * column.FillWeight / weight);
-                    column.Width = column.MinimumWidth + share;
+                    var key = $"{grid.Name}.{column.Name}";
+                    column.Width = DiagnosticWidths.TryGetValue(key, out int saved)
+                        ? Math.Max(column.MinimumWidth, grid.LogicalToDeviceUnits(saved)) : column.MinimumWidth + share;
                     remaining -= share;
                 }
             }
             finally { sizingColumns = false; }
         }
+        grid.ColumnWidthChanged += (_, e) =>
+        {
+            if (sizingColumns || !grid.Visible || !grid.Capture || e.Column == null) return;
+            DiagnosticWidths[$"{grid.Name}.{e.Column.Name}"] = (int)Math.Round(e.Column.Width * 96d / grid.DeviceDpi);
+            WidthsChanged = true;
+        };
+        grid.ColumnDividerDoubleClick += (_, e) =>
+        {
+            e.Handled = true;
+            if (e.ColumnIndex < 0) return;
+            DiagnosticWidths.Remove($"{grid.Name}.{grid.Columns[e.ColumnIndex].Name}");
+            WidthsChanged = true;
+            SizeColumns();
+        };
         grid.HandleCreated += (_, _) => SizeColumns();
         grid.DpiChangedAfterParent += (_, _) => SizeColumns();
         grid.FontChanged += (_, _) => SizeColumns();
@@ -301,7 +354,7 @@ internal sealed class DtcDiagnosticsForm : Form
     private void BalanceTables()
     {
         if (_splitMovedByUser || _split.Height <= _split.Panel1MinSize + _split.Panel2MinSize + _split.SplitterWidth) return;
-        int rawHeight = LogicalToDeviceUnits(_split.Height < LogicalToDeviceUnits(500) ? 76 : 90);
+        int rawHeight = LogicalToDeviceUnits(_split.Height < LogicalToDeviceUnits(500) ? 74 : 90);
         if (_rawData.Parent is TableLayoutPanel states && states.RowStyles[1].Height != rawHeight)
             states.RowStyles[1].Height = rawHeight;
         int headerAndTabs = _detailsTabs.Height - _detailsTabs.DisplayRectangle.Height;
@@ -343,6 +396,10 @@ internal sealed class DtcDiagnosticsForm : Form
         _progress.Value = 0;
         _status.Text = "Анализ…";
         _result = null;
+        _byFile.Clear();
+        _intervals.Clear();
+        _allSnapshots = [];
+        _empty.Visible = false;
         _summaries = [];
         _episodes = [];
         _observations = [];
@@ -365,6 +422,8 @@ internal sealed class DtcDiagnosticsForm : Form
             cts.Token.ThrowIfCancellationRequested();
             if (IsDisposed || Disposing || _closeWhenIdle) return;
             _result = result;
+            _allSnapshots = result.Observations as DtcObservation[] ?? result.Observations.ToArray();
+            _detailsTabs.TabPages[2].Text = result.Warnings.Count == 0 ? "Предупреждения" : $"Предупреждения ({result.Warnings.Count})";
             _updating = true;
             try
             {
@@ -447,9 +506,13 @@ internal sealed class DtcDiagnosticsForm : Form
             _summaryGrid.Invalidate();
         }
         finally { _updating = false; }
+        _empty.Visible = _summaries.Length == 0;
+        _empty.Text = query.Length > 0 ? "Совпадений нет. Измените запрос или сбросьте фильтры."
+            : Snapshots(file).Length == 0 ? "Диагностические снимки не найдены. Проверьте источник."
+            : "Нет подтверждённых кодов. Подробности на вкладке снимков.";
         int codes = file == null ? _result.Summaries.Count : _result.Summaries.Count(s => SameFile(s.SourceFile, file));
-        int episodes = file == null ? _result.Episodes.Count : _result.Episodes.Count(e => SameFile(e.SourceFile, file));
-        int observations = file == null ? _result.Observations.Count : _result.Observations.Count(o => SameFile(o.SourceFile, file));
+        int episodes = file == null ? _result.Episodes.Count : Intervals(file).Length;
+        int observations = Snapshots(file).Length;
         _counts.Text = $"{(file == null ? "Все файлы" : "Выбранный файл")} · кодов: {codes}; показано: {_summaries.Length}. "
             + $"Интервалов: {episodes}; снимков: {observations}. "
             + "Пусто — свободно; Н/Д — неизвестно.";
@@ -477,6 +540,21 @@ internal sealed class DtcDiagnosticsForm : Form
             : "Посылки прочитаны; коды не удалось восстановить";
     }
 
+    private DtcObservation[] Snapshots(string? path)
+    {
+        if (path == null) return _allSnapshots;
+        if (!_byFile.TryGetValue(path, out var rows))
+            _byFile[path] = rows = _allSnapshots.Where(o => SameFile(o.SourceFile, path)).ToArray();
+        return rows;
+    }
+
+    private DtcEpisode[] Intervals(string path)
+    {
+        if (!_intervals.TryGetValue(path, out var rows))
+            _intervals[path] = rows = _result!.Episodes.Where(e => SameFile(e.SourceFile, path)).ToArray();
+        return rows;
+    }
+
     private void UpdateDetails()
     {
         if (_result == null) return;
@@ -486,10 +564,10 @@ internal sealed class DtcDiagnosticsForm : Form
         _updating = true;
         try
         {
-            _episodes = selected == null ? [] : _result.Episodes
-                .Where(e => SameFile(e.SourceFile, selected.SourceFile) && e.Code == selected.Code).ToArray();
+            _episodes = selected == null ? [] : Intervals(selected.SourceFile)
+                .Where(e => e.Code == selected.Code).ToArray();
             // Include absent and unknown snapshots: they explain the interval boundaries.
-            _observations = _result.Observations.Where(o => file == null || SameFile(o.SourceFile, file)).ToArray();
+            _observations = Snapshots(file);
             SetRowCount(_episodeGrid, _episodes.Length);
             SetRowCount(_snapshotGrid, _observations.Length);
             _episodeGrid.Invalidate();

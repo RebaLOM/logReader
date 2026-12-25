@@ -54,7 +54,7 @@ namespace logReader.UI
             _siblingRows = siblingRows?.ToList() ?? new List<DeviceFieldRow>();
             _currentHeader = currentHeader ?? initial?.Header;
 
-            Text = initial == null ? "Signal Details" : "Signal Details (изменение)";
+            Text = initial == null ? "Свойства сигнала" : "Свойства сигнала (изменение)";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = false;
             MaximizeBox = false;
@@ -239,62 +239,62 @@ namespace logReader.UI
 
             int y = 10;
 
-            Lbl("Name:", 12, y);
+            Lbl("Имя:", 12, y);
             _txtName.Size = new Size(440, 23);
             Add(_txtName, 70, y);
             y += 32;
 
-            Lbl("Type:", 12, y);
+            Lbl("Тип:", 12, y);
             _cmbRawType.DropDownStyle = ComboBoxStyle.DropDownList;
             _cmbRawType.Items.AddRange(new object[] { "int (знаковый)", "uint (беззнаковый)" });
             _cmbRawType.Size = new Size(170, 23);
             Add(_cmbRawType, 70, y);
 
-            Lbl("Byte Index:", 260, y);
+            Lbl("Байт:", 260, y);
             _numByteIndex.Minimum = 0;
             _numByteIndex.Maximum = _dlc - 1;
             _numByteIndex.Size = new Size(55, 23);
             Add(_numByteIndex, 340, y);
 
-            Lbl("Start Bit:", 405, y);
+            Lbl("Бит:", 405, y);
             _numStartBitInByte.Minimum = 0;
             _numStartBitInByte.Maximum = 7;
             _numStartBitInByte.Size = new Size(50, 23);
             Add(_numStartBitInByte, 470, y);
             y += 32;
 
-            Lbl("Length:", 12, y);
+            Lbl("Длина:", 12, y);
             _numLength.Minimum = 1;
             _numLength.Maximum = 64;
             _numLength.Value = 8;
             _numLength.Size = new Size(55, 23);
             Add(_numLength, 70, y);
-            Lbl("Bits", 130, y);
+            Lbl("бит", 130, y);
 
-            Lbl("Min Val:", 175, y);
+            Lbl("Минимум:", 175, y);
             _txtMinHex.ReadOnly = true;
             _txtMinHex.Size = new Size(75, 23);
             Add(_txtMinHex, 254, y);
-            Lbl("Max Val:", 345, y);
+            Lbl("Максимум:", 345, y);
             _txtMaxHex.ReadOnly = true;
             _txtMaxHex.Size = new Size(75, 23);
             Add(_txtMaxHex, 425, y);
             y += 32;
 
-            Lbl("Offset:", 12, y);
+            Lbl("Сдвиг:", 12, y);
             _txtOffset.Size = new Size(85, 23);
             Add(_txtOffset, 70, y);
 
-            Lbl("Factor:", 175, y);
+            Lbl("Множитель:", 175, y);
             _txtFactor.Size = new Size(85, 23);
-            Add(_txtFactor, 230, y);
+            Add(_txtFactor, 254, y);
 
-            Lbl("Unit:", 345, y);
+            Lbl("Ед.:", 345, y);
             _txtUnit.Size = new Size(130, 23);
             Add(_txtUnit, 390, y);
             y += 38;
 
-            Lbl("Byte Order:", 12, y);
+            Lbl("Порядок байтов:", 12, y);
             y += 22;
             _rbIntel.Text = "Intel — little-endian";
             _rbIntel.AutoSize = true;
@@ -337,10 +337,10 @@ namespace logReader.UI
             _numBinLength.Maximum = 8;
             _numBinLength.Value = 1;
 
-            AddRow("Name:", _txtBinName);
+            AddRow("Имя:", _txtBinName);
             AddRow("Байт (0–7):", _numBinByte);
-            AddRow("BitStart (0–7):", _numBinBitStart);
-            AddRow("Length (1–8):", _numBinLength);
+            AddRow("Начальный бит (0–7):", _numBinBitStart);
+            AddRow("Длина (1–8):", _numBinLength);
 
             var hint = new Label
             {
@@ -480,7 +480,7 @@ namespace logReader.UI
 
             if (!NumberParseHelper.TryParseOrDefault(_txtFactor.Text, 1.0, out double factor))
             {
-                ThemedMessageBox.Show(this, "Factor: неверный формат.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ThemedMessageBox.Show(this, "Множитель: неверный формат.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 _txtFactor.Focus();
                 return;
             }
@@ -488,7 +488,7 @@ namespace logReader.UI
 
             if (!NumberParseHelper.TryParseOrDefault(_txtOffset.Text, 0.0, out double offset))
             {
-                ThemedMessageBox.Show(this, "Offset: неверный формат.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                ThemedMessageBox.Show(this, "Сдвиг: неверный формат.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 _txtOffset.Focus();
                 return;
             }

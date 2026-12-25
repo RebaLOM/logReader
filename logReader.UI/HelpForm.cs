@@ -11,6 +11,14 @@ namespace logReader.UI
         public HelpForm()
         {
             InitializeComponent();
+            textBoxSearch.PlaceholderText = "Найти в справке   ·   Ctrl + F";
+            textBoxSearch.AccessibleName = "Поиск по справке";
+            KeyPreview = true;
+            KeyDown += (_, e) =>
+            {
+                if (e.Control && e.KeyCode == Keys.F) { textBoxSearch.Focus(); textBoxSearch.SelectAll(); e.SuppressKeyPress = true; }
+                if (e.KeyCode == Keys.Escape && textBoxSearch.TextLength > 0) { textBoxSearch.Clear(); e.SuppressKeyPress = true; }
+            };
             Icon = Application.OpenForms.OfType<MainForm>().FirstOrDefault()?.Icon;
             CacheSearchText();
             ThemeManager.Attach(this);
@@ -146,7 +154,7 @@ namespace logReader.UI
                 SelectTopic((string)first.Tag!);
             }
             else
-                richTextBoxHelp.Clear();
+                richTextBoxHelp.Text = "Ничего не найдено. Измените запрос или нажмите Esc.";
         }
     }
 }

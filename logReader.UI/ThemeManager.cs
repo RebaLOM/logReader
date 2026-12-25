@@ -20,7 +20,7 @@ namespace logReader.UI
     {
         private static readonly ThemePalette Light = new(
             Color.FromArgb(244, 245, 247), Color.White, Color.FromArgb(235, 238, 242),
-            Color.FromArgb(221, 226, 232), Color.FromArgb(23, 32, 45), Color.FromArgb(99, 112, 131),
+            Color.FromArgb(221, 226, 232), Color.FromArgb(23, 32, 45), Color.FromArgb(91, 104, 123),
             Color.FromArgb(242, 201, 76), Color.FromArgb(33, 27, 9),
             Color.FromArgb(184, 58, 54), Color.FromArgb(36, 116, 81));
         private static readonly ThemePalette Dark = new(
@@ -192,6 +192,11 @@ namespace logReader.UI
                 case TextBox text:
                     text.BackColor = text.ReadOnly ? p.SurfaceAlt : p.Surface;
                     text.BorderStyle = BorderStyle.FixedSingle;
+                    if (!state.Hooked && !text.Multiline && !text.ReadOnly && text.Parent is VerticalStackPanel)
+                    {
+                        state.Hooked = true;
+                        UiPaint.FocusLine(text, text.Parent);
+                    }
                     break;
                 case RichTextBox rich:
                     rich.BorderStyle = BorderStyle.None;
@@ -205,8 +210,15 @@ namespace logReader.UI
                         HookCombo(combo);
                     }
                     break;
-                case CheckBox check: check.FlatStyle = FlatStyle.Flat; break;
-                case RadioButton radio: radio.FlatStyle = FlatStyle.Flat; break;
+                case CheckBox check:
+                    check.FlatStyle = FlatStyle.Flat;
+                    if (check.Tag == null && check.Parent != null) check.BackColor = check.Parent.BackColor;
+                    if (!state.Hooked) { state.Hooked = true; UiPaint.AttachCheck(check); }
+                    break;
+                case RadioButton radio:
+                    radio.FlatStyle = FlatStyle.Flat;
+                    if (radio.Tag == null && radio.Parent != null) radio.BackColor = radio.Parent.BackColor;
+                    break;
                 case DataGridView grid: StyleGrid(grid); break;
                 case ListView list:
                     list.BorderStyle = BorderStyle.None;
@@ -252,6 +264,7 @@ namespace logReader.UI
         {
             var p = Current;
             string tag = button.Tag as string ?? "";
+            if (button.Text.TrimStart('&').StartsWith("Удалить", StringComparison.Ordinal)) tag = "danger";
             button.UseVisualStyleBackColor = false;
             button.FlatStyle = FlatStyle.Flat;
             button.FlatAppearance.BorderSize = tag.StartsWith("nav", StringComparison.Ordinal) ? 0 : 1;
@@ -264,49 +277,14 @@ namespace logReader.UI
             // A button inheriting the same color needs an actual change on its first styling.
             if (!state.Hooked && Application.IsDarkModeEnabled && button.ForeColor == textColor)
                 button.ForeColor = SystemColors.ControlText;
-            button.ForeColor = textColor;
+            button.ForeColor = tag == "danger" && button.Enabled ? p.Danger : textColor;
             button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(255, 217, 98) : p.AccentSoft;
             button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(222, 177, 40) : p.SurfaceAlt;
             if (!state.Hooked)
             {
                 state.Hooked = true;
                 button.EnabledChanged += (_, _) => StyleButton(button, button.Tag as string == "primary");
-                button.Paint += (_, e) =>
-                {
-                    // Native ButtonRenderer uses a system disabled text color even when
-                    // ForeColor is set. Keep the native button contract and paint this state.
-                    if (!button.Enabled)
-                    {
-                        using var background = new SolidBrush(button.BackColor);
-                        e.Graphics.FillRectangle(background, button.ClientRectangle);
-                        if (button.FlatAppearance.BorderSize > 0)
-                        {
-                            using var border = new Pen(Current.Border);
-                            e.Graphics.DrawRectangle(border, new Rectangle(0, 0, button.Width - 1, button.Height - 1));
-                        }
-                        var bounds = new Rectangle(button.Padding.Left + 3, button.Padding.Top + 2,
-                            Math.Max(0, button.Width - button.Padding.Horizontal - 6),
-                            Math.Max(0, button.Height - button.Padding.Vertical - 4));
-                        var flags = TextFormatFlags.HidePrefix | TextFormatFlags.EndEllipsis;
-                        flags |= button.TextAlign switch
-                        {
-                            ContentAlignment.TopLeft or ContentAlignment.MiddleLeft or ContentAlignment.BottomLeft => TextFormatFlags.Left,
-                            ContentAlignment.TopRight or ContentAlignment.MiddleRight or ContentAlignment.BottomRight => TextFormatFlags.Right,
-                            _ => TextFormatFlags.HorizontalCenter
-                        };
-                        flags |= button.TextAlign switch
-                        {
-                            ContentAlignment.TopLeft or ContentAlignment.TopCenter or ContentAlignment.TopRight => TextFormatFlags.Top,
-                            ContentAlignment.BottomLeft or ContentAlignment.BottomCenter or ContentAlignment.BottomRight => TextFormatFlags.Bottom,
-                            _ => TextFormatFlags.VerticalCenter
-                        };
-                        TextRenderer.DrawText(e.Graphics, button.Text, button.Font, bounds, Current.Muted, flags);
-                        return;
-                    }
-                    if (!button.Focused) return;
-                    using var pen = new Pen(Current.Accent, 2);
-                    e.Graphics.DrawRectangle(pen, Rectangle.Inflate(button.ClientRectangle, -3, -3));
-                };
+                UiPaint.Attach(button);
             }
         }
 

@@ -189,15 +189,15 @@ namespace logReader.UI
             _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             _grid.ReadOnly = true;
             _grid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) EditSignal(); };
-            _grid.Columns.Add("Name", "Name");
-            _grid.Columns.Add("ByteIdx", "Byte Idx");
-            _grid.Columns.Add("StartBit", "Start Bit");
-            _grid.Columns.Add("Length", "Length");
-            _grid.Columns.Add("Type", "Type");
-            _grid.Columns.Add("Factor", "Factor");
-            _grid.Columns.Add("Offset", "Offset");
-            _grid.Columns.Add("Unit", "Unit");
-            _grid.Columns.Add("Order", "Order");
+            _grid.Columns.Add("Name", "Имя");
+            _grid.Columns.Add("ByteIdx", "Байт");
+            _grid.Columns.Add("StartBit", "Бит");
+            _grid.Columns.Add("Length", "Длина");
+            _grid.Columns.Add("Type", "Тип");
+            _grid.Columns.Add("Factor", "Множитель");
+            _grid.Columns.Add("Offset", "Сдвиг");
+            _grid.Columns.Add("Unit", "Ед.");
+            _grid.Columns.Add("Order", "Порядок");
             MessageEditFormHelpers.AddSignalColorColumn(_grid);
             MessageEditFormHelpers.MakeGridColumnsNotSortable(_grid);
             MessageEditFormHelpers.ApplySignalListColumnWeights(_grid);
@@ -489,7 +489,7 @@ namespace logReader.UI
             int idx = SelectedIndex();
             if (idx < 0 || idx >= _signals.Count) return;
 
-            var confirm = ThemedMessageBox.Show(
+            var confirm = ThemedMessageBox.ConfirmDelete(
                 this,
                 $"Удалить сигнал '{_signals[idx].Name}'?",
                 "Подтверждение",

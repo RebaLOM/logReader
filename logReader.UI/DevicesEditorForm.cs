@@ -69,7 +69,7 @@ namespace logReader.UI
 
         private void BuildLayout()
         {
-            _lblInfo.Text = $"Файл: {_path}";
+            _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {_path}";
             _grid.Dock = DockStyle.Fill;
             _grid.AllowUserToAddRows = false;
             _grid.AllowUserToDeleteRows = false;
@@ -109,7 +109,14 @@ namespace logReader.UI
             Controls.Add(gridHost);
             Controls.Add(_lblFilterStatus);
             Controls.Add(BuildMessageFilterPanel());
-            Controls.Add(DialogLayout.Actions(_btnAdd, _btnEdit, _btnDelete));
+            var clear = new Button { Text = "Сбросить фильтры", Name = "resetFilters" };
+            clear.Click += (_, _) =>
+            {
+                foreach (var box in new[] { _txtSearch, _txtDlcMin, _txtDlcMax, _txtSigMin, _txtSigMax }) box.Clear();
+                _cmbFormat.SelectedIndex = 0;
+                _txtSearch.Focus();
+            };
+            Controls.Add(DialogLayout.Actions(_btnAdd, _btnEdit, _btnDelete, clear));
             Controls.Add(DialogLayout.Header(this, $"Конфигурация / {type}", "Посылки и сигналы", _lblInfo));
             Controls.Add(DialogLayout.Footer(_btnSave, "Правки сохраняются в исходный файл."));
         }
@@ -130,7 +137,15 @@ namespace logReader.UI
             foreach (var box in new[] { _txtDlcMin, _txtDlcMax, _txtSigMin, _txtSigMax }) box.PlaceholderText = "—";
             foreach (var control in new Control[] { _txtSearch, _cmbFormat, _txtDlcMin, _txtDlcMax, _txtSigMin, _txtSigMax })
             { control.Dock = DockStyle.Fill; control.Margin = new Padding(6, 2, 16, 2); }
-            void OnFilterChanged(object? sender, EventArgs e) => RefreshGrid();
+            var delay = new System.Windows.Forms.Timer { Interval = 120 };
+            Disposed += (_, _) => delay.Dispose();
+            delay.Tick += (_, _) => { delay.Stop(); RefreshGrid(); };
+            void OnFilterChanged(object? sender, EventArgs e)
+            {
+                delay.Stop();
+                if (_grid.Rows.Count > 250) delay.Start();
+                else RefreshGrid();
+            }
             _txtSearch.TextChanged += OnFilterChanged;
             _cmbFormat.SelectedIndexChanged += OnFilterChanged;
             _txtDlcMin.TextChanged += OnFilterChanged;
@@ -188,7 +203,7 @@ namespace logReader.UI
                 RefreshGrid();
 
                 if (UsesDbcModel && _dbcDatabase.PreservedLineCount > 0)
-                    _lblInfo.Text = $"Файл: {_path}   (прочие строки файла — {_dbcDatabase.PreservedLineCount} — сохраняются без изменений)";
+                    _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {_path}   (прочие строки файла — {_dbcDatabase.PreservedLineCount} — сохраняются без изменений)";
             }
             catch (Exception ex)
             {
@@ -200,6 +215,7 @@ namespace logReader.UI
 
         private void RefreshGrid()
         {
+            int previous = SelectedIndex();
             _grid.Rows.Clear();
             string query = _txtSearch.Text.Trim();
 
@@ -262,7 +278,9 @@ namespace logReader.UI
                 }
             }
 
-            _lblFilterStatus.Text = shown == total
+            if (previous >= 0) SelectRowBySourceIndex(previous);
+            _btnEdit.Enabled = _btnDelete.Enabled = shown > 0;
+            _lblFilterStatus.Text = shown == 0 ? total == 0 ? "Добавьте первую посылку" : "Нет совпадений. Сбросьте фильтры." : shown == total
                 ? $"Показано: {shown}"
                 : $"Показано: {shown} из {total}";
         }
@@ -386,7 +404,7 @@ namespace logReader.UI
                 name = string.IsNullOrWhiteSpace(dx.MessageName) ? dx.DeviceId : $"{dx.MessageName} (ID={dx.DeviceId})";
             }
 
-            var confirm = ThemedMessageBox.Show(
+            var confirm = ThemedMessageBox.ConfirmDelete(
                 this,
                 $"Удалить посылку '{name}'?",
                 "Подтверждение",
@@ -435,6 +453,7 @@ namespace logReader.UI
                 _ => "Редактор посылок (XLSX)"
             };
             Text = _dirty ? baseTitle + " *" : baseTitle;
+            _btnSave.Text = _dirty ? "Сохранить изменения •" : "Сохранить изменения";
         }
 
         private void SaveToDisk()

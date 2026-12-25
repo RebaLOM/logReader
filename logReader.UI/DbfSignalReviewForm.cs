@@ -62,7 +62,16 @@ internal sealed class DbfSignalReviewForm : Form
         {
             if (_grid.IsCurrentCellDirty) _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
         };
-        _grid.CellValueChanged += (_, _) => UpdateSelection();
+        _grid.CellValueChanged += (_, _) => { UpdateSelection(); _grid.Invalidate(); };
+        _grid.CellFormatting += (_, e) =>
+        {
+            if (e.RowIndex < 0 || e.CellStyle == null || e.ColumnIndex is not (3 or 6)) return;
+            bool apply = _grid.Rows[e.RowIndex].Cells[0].Value is true;
+            if (!apply) return;
+            e.CellStyle.ForeColor = ThemeManager.Current.Success;
+            e.CellStyle.SelectionForeColor = ThemeManager.Current.Success;
+            e.CellStyle.BackColor = ThemeManager.Current.AccentSoft;
+        };
         _grid.SelectionChanged += (_, _) => ShowSource();
         var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 0, 24, 0) };
         var notes = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 68, ColumnCount = 1, RowCount = 2 };

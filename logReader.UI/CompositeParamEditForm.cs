@@ -51,9 +51,9 @@ namespace logReader.UI
                 AutoSize = true,
                 Padding = new Padding(12, 12, 12, 6)
             };
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94));
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
             top.Controls.Add(new Label { Text = "Блок", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 0);
@@ -64,15 +64,15 @@ namespace logReader.UI
             _txtParam.Dock = DockStyle.Fill;
             top.Controls.Add(_txtParam, 3, 0);
 
-            top.Controls.Add(new Label { Text = "Scale", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 1);
+            top.Controls.Add(new Label { Text = "Множитель", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 1);
             _txtScale.Dock = DockStyle.Fill;
             top.Controls.Add(_txtScale, 1, 1);
 
-            top.Controls.Add(new Label { Text = "Offset", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 2, 1);
+            top.Controls.Add(new Label { Text = "Смещение", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 2, 1);
             _txtOffset.Dock = DockStyle.Fill;
             top.Controls.Add(_txtOffset, 3, 1);
 
-            top.Controls.Add(new Label { Text = "Unit", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 2);
+            top.Controls.Add(new Label { Text = "Единица", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 2);
             _txtUnit.Dock = DockStyle.Fill;
             top.Controls.Add(_txtUnit, 1, 2);
 
@@ -111,9 +111,9 @@ namespace logReader.UI
             _grid.EditMode = DataGridViewEditMode.EditOnEnter;
 
             var colSource = new DataGridViewTextBoxColumn { Name = "SourceID", HeaderText = "SourceID (hex)", FillWeight = 40 };
-            var colByte = new DataGridViewTextBoxColumn { Name = "Byte", HeaderText = "Byte (0-7)", FillWeight = 15 };
-            var colBitStart = new DataGridViewTextBoxColumn { Name = "BitStart", HeaderText = "BitStart (0-7)", FillWeight = 17 };
-            var colBitLen = new DataGridViewTextBoxColumn { Name = "BitLen", HeaderText = "BitLen (1-8)", FillWeight = 16 };
+            var colByte = new DataGridViewTextBoxColumn { Name = "Byte", HeaderText = "Байт (0–7)", FillWeight = 15 };
+            var colBitStart = new DataGridViewTextBoxColumn { Name = "BitStart", HeaderText = "Бит (0–7)", FillWeight = 17 };
+            var colBitLen = new DataGridViewTextBoxColumn { Name = "BitLen", HeaderText = "Длина (1–8)", FillWeight = 16 };
             var colTrigger = new DataGridViewCheckBoxColumn { Name = "Trigger", HeaderText = "Триггер", FillWeight = 12 };
             _grid.Columns.AddRange(colSource, colByte, colBitStart, colBitLen, colTrigger);
 
@@ -169,7 +169,23 @@ namespace logReader.UI
             bottom.Controls.Add(btnOk);
             bottom.Controls.Add(btnCancel);
 
+            var sequence = new Label { Dock = DockStyle.Bottom, Height = 26, AutoEllipsis = true, Tag = "muted", Padding = new Padding(12, 0, 0, 0) };
+            void UpdateSequence()
+            {
+                sequence.Text = "Старшие → младшие    " + string.Join("  →  ", _grid.Rows.Cast<DataGridViewRow>()
+                    .Where(row => !row.IsNewRow).Select(row => $"{row.Cells[0].Value} [{row.Cells[3].Value} бит]"));
+            }
+            _grid.RowsAdded += (_, _) => UpdateSequence();
+            _grid.RowsRemoved += (_, _) => UpdateSequence();
+            _grid.CellValueChanged += (_, _) => UpdateSequence();
+            _grid.KeyDown += (_, e) =>
+            {
+                if (!e.Alt || e.KeyCode is not (Keys.Up or Keys.Down)) return;
+                e.SuppressKeyPress = true;
+                MoveRow(e.KeyCode == Keys.Up ? -1 : 1);
+            };
             Controls.Add(gridHost);
+            Controls.Add(sequence);
             Controls.Add(pieceBtns);
             Controls.Add(info);
             Controls.Add(top);

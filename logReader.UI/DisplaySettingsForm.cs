@@ -25,7 +25,7 @@ internal sealed class DisplaySettingsForm : Form
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 5,
+            RowCount = 7,
             Margin = Padding.Empty,
             MinimumSize = new Size(560, 0)
         };
@@ -73,6 +73,60 @@ internal sealed class DisplaySettingsForm : Form
         };
         root.Controls.Add(singleColumn, 0, 3);
 
+        var preview = new TableLayoutPanel
+        {
+            ColumnCount = 6, RowCount = 1, Tag = "surface-alt", Padding = new Padding(8),
+            Height = 78, Margin = new Padding(0, 0, 0, 16), Dock = DockStyle.Top
+        };
+        var slots = new Label[preview.ColumnCount];
+        for (int i = 0; i < slots.Length; i++)
+        {
+            preview.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / slots.Length));
+            slots[i] = new Label
+            {
+                Name = i == 0 ? "dtcPreview" : $"dtcPreview{i + 1}", Dock = DockStyle.Fill,
+                Tag = "surface-alt", Margin = new Padding(4), UseMnemonic = false
+            };
+            preview.Controls.Add(slots[i], i, 0);
+        }
+        var example = new DtcSnapshot(0, [DtcSlot.Present(new(12345, 0)), DtcSlot.Empty,
+            DtcSlot.Present(new(523, 2)), DtcSlot.Unknown, DtcSlot.Empty, DtcSlot.Empty], 2, false, "");
+        void Preview()
+        {
+            var mode = format.SelectedIndex == 1 ? DtcDisplayFormat.Detailed : DtcDisplayFormat.Compact;
+            bool single = singleColumn.Checked;
+            var headers = DtcOutput.GetHeaders(single);
+            var fields = DtcOutput.Fields(example, mode, single).ToArray();
+            preview.SuspendLayout();
+            for (int i = 0; i < slots.Length; i++)
+            {
+                slots[i].Visible = i < headers.Length;
+                if (i < headers.Length)
+                {
+                    string value = single ? fields[i] : fields[i].Replace(" / ", " /" + Environment.NewLine);
+                    slots[i].Text = headers[i] + Environment.NewLine + value;
+                }
+            }
+            preview.SetColumnSpan(slots[0], single ? slots.Length : 1);
+            preview.ResumeLayout(true);
+        }
+        format.SelectedIndexChanged += (_, _) => Preview();
+        singleColumn.CheckedChanged += (_, _) => Preview();
+        Preview();
+        root.Controls.Add(preview, 0, 4);
+        var appearance = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(0,0,0,16) };
+        CheckBox Option(string name, string title, bool value)
+        {
+            var option = new CheckBox { Name = name, Text = title, AutoSize = true, Checked = value,
+                Tag = "background", Margin = new Padding(0,4,16,4) };
+            appearance.Controls.Add(option);
+            return option;
+        }
+        var system = Option("followWindows", "Тема Windows", SelectedSettings.FollowWindows);
+        var compact = Option("compactLayout", "Компактный вид", SelectedSettings.CompactLayout);
+        var motion = Option("reduceMotion", "Отключить анимации", SelectedSettings.ReduceMotion);
+        root.Controls.Add(appearance, 0, 5);
+
         var buttons = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -104,12 +158,13 @@ internal sealed class DisplaySettingsForm : Form
         };
         ok.Click += (_, _) => SelectedSettings = SelectedSettings with
         {
+            FollowWindows = system.Checked, CompactLayout = compact.Checked, ReduceMotion = motion.Checked,
             SingleDtcColumn = singleColumn.Checked,
             DtcFormat = format.SelectedIndex == 1 ? DtcDisplayFormat.Detailed : DtcDisplayFormat.Compact
         };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(ok);
-        root.Controls.Add(buttons, 0, 4);
+        root.Controls.Add(buttons, 0, 6);
 
         Controls.Add(root);
         AcceptButton = ok;

@@ -69,7 +69,7 @@ namespace logReader.UI
             buttonCancel.Visible = false;
             buttonHelp = WorkspaceButton("Справка                 F1", "buttonHelp", buttonHelp_Click, "nav");
             buttonTrcToAsc = WorkspaceButton("Конвертация", "buttonTrcToAsc", buttonFormatConvert_Click, "nav");
-            progressBarProcess = new ProgressBar
+            progressBarProcess = new LogerProgressBar
             {
                 Name = "progressBarProcess", Maximum = 1000, Height = 8,
                 Dock = DockStyle.Top, TabStop = false, Visible = false,
@@ -121,7 +121,7 @@ namespace logReader.UI
         private Button buttonSaveOptions = null!;
         private Button buttonDisplaySettings = null!;
         private Button buttonCancel = null!;
-        private ProgressBar progressBarProcess = null!;
+        private LogerProgressBar progressBarProcess = null!;
         private Label labelProgress = null!;
     }
 }

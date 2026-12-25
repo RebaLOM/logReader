@@ -14,7 +14,7 @@ namespace logReader.UI
         private Dictionary<string, bool[]> _paramEnabled = new();
 
         // Кэш описаний: перечитывается при смене пути или времени изменения файла (правка в Excel).
-        private readonly CachedFile<List<Device>> _devicesCache = new(DeviceFiles.LoadDevices);
+        private CachedFile<List<Device>> _devicesCache = new(DeviceFiles.LoadDevices);
         private readonly CachedFile<CompositeRuntime> _compositesCache = new(path => DeviceFiles.LoadComposites(path));
         private List<Device>? _cachedDevices => _devicesCache.Value;
 
@@ -49,13 +49,36 @@ namespace logReader.UI
         {
             _displaySettingsStore = displaySettingsStore ?? throw new ArgumentNullException(nameof(displaySettingsStore));
             _displaySettings = _displaySettingsStore.Load();
+            ThemeManager.Initialize();
+            ApplyAppearance();
             InitializeComponent();
+            Activated += (_, _) => SyncWindowsTheme();
             WireContentSplitLayout();
             UpdateDevicesCreateAddButtonState();
             UpdateCompositesCreateAddButtonState();
             UpdateFilterLabel();
             buttonOpenOutput.Visible = false;
             FormClosing += MainForm_FormClosing;
+        }
+
+        private void ApplyAppearance()
+        {
+            Motion.Reduced = _displaySettings.ReduceMotion;
+            SyncWindowsTheme();
+        }
+
+        private void SyncWindowsTheme()
+        {
+            if (!_displaySettings.FollowWindows) return;
+            try
+            {
+                const string key = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+                var mode = Microsoft.Win32.Registry.GetValue(key, "AppsUseLightTheme", 1) is 0
+                    ? ThemeMode.Dark : ThemeMode.Light;
+                if (mode != ThemeManager.Mode) ThemeManager.SetMode(mode, persist: false);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+            { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         private bool IsBusy => _operation != null;
@@ -118,6 +141,7 @@ namespace logReader.UI
                 return;
 
             ApplySaveOptions(dlg);
+            ProbePaths();
         }
 
         private void ApplySaveOptions(SaveOptionsForm dlg)
@@ -138,6 +162,7 @@ namespace logReader.UI
             _saveOptions.DstConnect = dlg.SelectedDstConnectOptions;
             _saveOptions.IncludeDeviceIdHeaderRow = dlg.IncludeDeviceIdHeaderRow;
             _saveOptions.DtcTimeoutMs = dlg.DtcTimeoutMs;
+            NotifySession("Параметры экспорта применены");
             buttonOpenOutput.Visible = false;
             RefreshWorkspaceSummary();
 
@@ -155,8 +180,8 @@ namespace logReader.UI
         {
             if (IsBusy || _closeWhenIdle) return;
             using var dialog = new DisplaySettingsForm(_displaySettings) { Icon = Icon };
-            if (dialog.ShowDialog(this) == DialogResult.OK)
-                ApplyDisplaySettings(dialog.SelectedSettings);
+            if (dialog.ShowDialog(this) == DialogResult.OK && ApplyDisplaySettings(dialog.SelectedSettings))
+                NotifySession("Настройки сохранены");
         }
 
         private bool ApplyDisplaySettings(DisplaySettings settings)
@@ -166,6 +191,8 @@ namespace logReader.UI
                 var normalized = settings.Normalized();
                 _displaySettingsStore.Save(normalized);
                 _displaySettings = normalized;
+                ApplyAppearance();
+                ResizeWorkspaceInspector();
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -345,8 +372,11 @@ namespace logReader.UI
         {
             ClearWorkspaceError();
             textBoxCanLog.Text = sourceText;
-            _sourceFilesToolTip.SetToolTip(textBoxCanLog, string.Join(Environment.NewLine, _selectedLogFiles));
+            _sourceFilesToolTip.SetToolTip(textBoxCanLog, _selectedLogFiles.Length == 0 ? sourceText
+                : string.Join(Environment.NewLine, _selectedLogFiles.Take(8)) + Environment.NewLine + "Alt+↓ — изменить список");
+            NotifySession(_selectedLogFiles.Length > 0 ? SelectedFilesText : "Источник выбран");
             textBoxOutput.Text = outputPath;
+            ProbePaths();
             buttonOpenOutput.Visible = false;
             RefreshWorkspaceSummary();
         }
@@ -397,8 +427,11 @@ namespace logReader.UI
                 : new DtcDiagnosticsForm(_selectedLogFiles, _saveOptions.DtcTimeoutMs, _displaySettings.DtcFormat,
                     _displaySettings.MatrixCsvPeriodMs);
             dialog.Icon = Icon;
+            dialog.RestoreWidths(_displaySettings.DiagnosticWidths);
             dialog.ShowDialog(this);
             _saveOptions.DtcTimeoutMs = dialog.TimeoutMs;
+            if (dialog.WidthsChanged)
+                ApplyDisplaySettings(_displaySettings with { DiagnosticWidths = dialog.DiagnosticWidths });
         }
 
         private void buttonDevices_Click(object? sender, EventArgs e)
@@ -410,31 +443,18 @@ namespace logReader.UI
         }
 
         private void textBoxDevices_TextChanged(object? sender, EventArgs e)
-        {
-            UpdateDevicesCreateAddButtonState();
-            string path = textBoxDevices.Text;
-            if (!IsDevicesFileSelectedAndExists())
-            {
-                _devicesCache.Clear();
-                ResetFilters();
-                UpdateFilterLabel();
-                return;
-            }
-
-            if (_devicesCache.IsCurrent(path)) return;
-
-            // Новый файл устройств — сбрасываем фильтры, иначе останутся ID прошлого файла.
-            ResetFilters();
-            TryLoadDevices(path);
-            UpdateFilterLabel();
-        }
+            => LoadDescription(textBoxDevices.Text.Trim());
 
         private List<Device>? TryLoadDevices(string path, bool logDetails = false)
         {
             try
             {
+                _descriptionVersion++;
+                _loadingDescription = false;
+                UpdateDevicesCreateAddButtonState();
                 bool reloaded = !_devicesCache.IsCurrent(path);
                 var devices = _devicesCache.Get(path, logDetails ? Log : null);
+                if (reloaded) UpdateFilterLabel();
                 if (reloaded && logDetails)
                     Log($"Файл посылок загружен: устройств {devices.Count}.");
                 return devices;
@@ -443,6 +463,7 @@ namespace logReader.UI
             catch (Exception ex)
             {
                 _devicesCache.Clear();
+                UpdateFilterLabel();
                 Log($"Ошибка загрузки файла посылок: {ex.Message}");
                 return null;
             }
@@ -732,7 +753,7 @@ namespace logReader.UI
 
         private void textBoxOutput_TextChanged(object? sender, EventArgs e)
         {
-            if (!IsBatchSource)
+            if (_selectedLogFiles.Length == 0 && !_folder)
                 SyncOutputFormatWithPath(textBoxOutput.Text);
             buttonOpenOutput.Visible = false;
         }
@@ -847,20 +868,6 @@ namespace logReader.UI
             UpdateFilterLabel();
         }
 
-        // Журнал пишется асинхронно: фоновый поток не ждёт UI и не падает, если окно уже закрывается.
-        private void Log(string message)
-        {
-            if (IsDisposed || Disposing) return;
-            if (InvokeRequired)
-            {
-                if (IsHandleCreated)
-                    BeginInvoke(new Action<string>(Log), message);
-                return;
-            }
-            textBoxLog.AppendText(message + Environment.NewLine);
-            UpdateWorkspaceStatusFromLog(message);
-        }
-
         // Длительная операция в фоне: ввод заблокирован, есть прогресс и «Отмена».
         private async Task<T?> RunBusyAsync<T>(string stage, Func<ProcessingContext, CancellationToken, T?> work)
             where T : class
@@ -868,12 +875,22 @@ namespace logReader.UI
             using var cts = new CancellationTokenSource();
             _operation = cts;
             SetBusy(true, stage);
-            var progress = new Progress<ProcessingProgress>(p =>
+            var progress = new ProgressBuffer();
+            _elapsed.Restart();
+            using var refresh = new System.Windows.Forms.Timer { Interval = 40 };
+            refresh.Tick += (_, _) =>
             {
-                progressBarProcess.Value = (int)Math.Round(p.Fraction * progressBarProcess.Maximum);
-                if (!string.IsNullOrEmpty(p.Stage))
-                    labelProgress.Text = p.Stage;
-            });
+                if (_operation != cts || cts.IsCancellationRequested) return;
+                var p = progress.Read();
+                int value = (int)Math.Round(Math.Clamp(p.Fraction, 0, 1) * progressBarProcess.Maximum);
+                if (progressBarProcess.Value != value) progressBarProcess.Value = value;
+                var elapsed = _elapsed.Elapsed;
+                string eta = p.Fraction is > .05 and < 1 && elapsed.TotalSeconds >= 5
+                    ? $"  ·  ≈ {TimeSpan.FromSeconds(elapsed.TotalSeconds * (1 / p.Fraction - 1)):hh\\:mm\\:ss}" : "";
+                string status = $"{value / 10}%   ·   {elapsed:hh\\:mm\\:ss}{eta}";
+                labelProgress.Text = status + Environment.NewLine + (string.IsNullOrEmpty(p.Stage) ? stage : p.Stage);
+            };
+            refresh.Start();
             var context = new ProcessingContext(Log, progress, cts.Token);
 
             try
@@ -882,6 +899,8 @@ namespace logReader.UI
             }
             catch (OperationCanceledException)
             {
+                _resultInfo = "Операция отменена";
+                NotifySession(_resultInfo);
                 Log("Операция отменена.");
                 return null;
             }
@@ -892,6 +911,9 @@ namespace logReader.UI
             }
             finally
             {
+                refresh.Stop();
+                _elapsed.Stop();
+                FlushMessages();
                 _operation = null;
                 SetBusy(false, "");
                 if (_closeWhenIdle)
@@ -908,7 +930,7 @@ namespace logReader.UI
             progressBarProcess.Visible = busy;
             labelProgress.Visible = busy;
             progressBarProcess.Value = 0;
-            labelProgress.Text = stage;
+            labelProgress.Text = busy ? "0%   ·   00:00:00" + Environment.NewLine + stage : "";
             buttonProcess.Text = busy ? "Обработка..." : "Обработать";
             UseWaitCursor = busy;
             buttonCancel.UseWaitCursor = false;
@@ -939,6 +961,8 @@ namespace logReader.UI
         private async void buttonProcess_Click(object? sender, EventArgs e)
         {
             buttonOpenOutput.Visible = false;
+            _entries.Clear();
+            _resultInfo = null;
             textBoxLog.Clear();
 
             string canInput = textBoxCanLog.Text.Trim();
@@ -991,9 +1015,19 @@ namespace logReader.UI
                 return;
             }
 
+            if (Directory.Exists(textBoxOutput.Text.Trim()) || Path.EndsInDirectorySeparator(textBoxOutput.Text.Trim()))
+            {
+                Log("Ошибка: укажите имя выходного файла.");
+                return;
+            }
             string outputPath = EnsureOutputPathMatchesFormat(textBoxOutput.Text, outputFormat);
             textBoxOutput.Text = outputPath;
 
+            if (Directory.Exists(outputPath) || Path.GetFileName(outputPath).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                Log("Ошибка: укажите имя выходного файла.");
+                return;
+            }
             string? parentDir = Path.GetDirectoryName(outputPath);
             if (!string.IsNullOrEmpty(parentDir) && !Directory.Exists(parentDir))
             {
@@ -1040,6 +1074,7 @@ namespace logReader.UI
 
             if (result.Success)
             {
+                _resultInfo = $"Строк: {result.RowsWritten:N0}  ·  {_elapsed.Elapsed.TotalSeconds:N1} с";
                 Log($"Файл успешно создан (строк: {result.RowsWritten:N0}).");
                 buttonOpenOutput.Visible = true;
             }
@@ -1133,6 +1168,7 @@ namespace logReader.UI
                 return;
             }
 
+            _resultInfo = $"Создано: {result.Created}/{result.Expected}  ·  ошибок: {result.Failed}  ·  {_elapsed.Elapsed.TotalSeconds:N1} с";
             Log($"Готово: создано файлов: {result.Created} из {result.Expected}"
                 + (result.Failed > 0 ? $", с ошибками: {result.Failed}." : "."));
             buttonOpenOutput.Visible = result.Created > 0;
@@ -1219,7 +1255,8 @@ namespace logReader.UI
             if (available <= minLog + minTop)
                 return;
 
-            int logHeight = Math.Clamp(_logPanelHeight, minLog, available - minTop);
+            int minWorkspace = Math.Min(available - minLog, LogicalToDeviceUnits(494));
+            int logHeight = Math.Clamp(_logPanelHeight, minLog, available - Math.Max(minTop, minWorkspace));
             int topHeight = available - logHeight;
 
             if (topHeight < minTop)
@@ -1241,7 +1278,7 @@ namespace logReader.UI
                 _layingOutContentSplit = false;
             }
 
-            _logPanelHeight = logHeight;
+            // Keep the requested height when a smaller window temporarily constrains it.
         }
     }
 

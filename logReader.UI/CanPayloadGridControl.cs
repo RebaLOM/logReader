@@ -45,6 +45,10 @@ namespace logReader.UI
         private bool _suppressSelectionEvent;
 
         private List<SignalOverlay> _overlays = new();
+        private readonly ToolTip _tip = new();
+        private int _cursorBit = -1;
+        private int? _keyboardAnchor;
+        private readonly Motion _hover;
         private int? _dragAnchorBit;
         private int? _dragHoverBit;
 
@@ -53,7 +57,11 @@ namespace logReader.UI
             DoubleBuffered = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             BackColor = ThemeManager.Current.Surface;
-            TabStop = false;
+            TabStop = true;
+            AccessibleName = "Биты CAN";
+            AccessibleDescription = "Стрелки — перемещение, Shift и стрелки — диапазон, пробел — применить.";
+            _hover = new Motion(this, InvalidateCursor);
+            Disposed += (_, _) => _tip.Dispose();
             UpdatePreferredSize();
         }
 
@@ -67,6 +75,8 @@ namespace logReader.UI
                 int v = Math.Clamp(value, 1, 8);
                 if (_dlc == v) return;
                 _dlc = v;
+                _keyboardAnchor = null;
+                _cursorBit = -1;
                 UpdatePreferredSize();
                 Invalidate();
             }
@@ -288,6 +298,7 @@ namespace logReader.UI
                     if (global >= payloadBits) continue;
 
                     var rect = CellRect(row, col);
+                    if (!e.ClipRectangle.IntersectsWith(Rectangle.Inflate(rect, 1, 1))) continue;
                     bool dimmed = !_binByteMode && owners[global] != null && (
                         (_mode == CanPayloadGridMode.Edit && !owners[global]!.IsCurrent)
                         || (viewHighlightActive && !owners[global]!.IsCurrent));
@@ -300,9 +311,12 @@ namespace logReader.UI
                     if (overlapCount[global] > 1)
                         fill = Blend(ConflictColor, fill, 0.45f);
 
+                    if (global == _cursorBit) fill = UiPaint.Blend(fill, ThemeManager.Current.Accent, .42f * _hover.Value);
                     using var brush = new SolidBrush(fill);
                     g.FillRectangle(brush, rect);
                     g.DrawRectangle(gridPen, rect);
+                    if (Focused && _cursorBit == global)
+                        ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(rect, -3, -3), ForeColor, fill);
 
                     bool selected = (_mode == CanPayloadGridMode.Edit && _selectionBits.Contains(global))
                                     || (viewHighlightActive && currentOverlayBits.Contains(global));
@@ -325,6 +339,19 @@ namespace logReader.UI
 
             if (_showLegend && _overlays.Count > 0)
                 PaintLegend(g);
+            if (_mode == CanPayloadGridMode.Edit)
+            {
+                int x = LabelColWidth + 8 * CellSize + LogicalToDeviceUnits(24);
+                if (Width - x >= LogicalToDeviceUnits(175))
+                {
+                    var selection = preview ?? _selectionBits;
+                    string hint = $"Выделено бит: {selection.Count}" + Environment.NewLine
+                        + (_littleEndian ? "Intel · little-endian" : "Motorola · big-endian") + Environment.NewLine + Environment.NewLine
+                        + "Стрелки — перемещение" + Environment.NewLine + "Shift + стрелки — диапазон" + Environment.NewLine + "Пробел — применить";
+                    TextRenderer.DrawText(g, hint, Font, new Rectangle(x, HeaderRowHeight, Width - x, Height - HeaderRowHeight),
+                        ThemeManager.Current.Muted, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+                }
+            }
         }
 
         private void PaintLegend(Graphics g)
@@ -369,10 +396,81 @@ namespace logReader.UI
             return false;
         }
 
+        private void InvalidateCursor()
+        {
+            if (_cursorBit >= 0)
+                Invalidate(Rectangle.Inflate(CellRect(_cursorBit / 8, 7 - _cursorBit % 8), 2, 2));
+        }
+
+        private void CursorAt(int bit, bool keyboard)
+        {
+            if ((uint)bit >= _dlc * 8) return;
+            if (_cursorBit == bit && !keyboard) return;
+            InvalidateCursor();
+            _cursorBit = bit;
+            var owners = new SignalOverlay?[_dlc * 8];
+            BuildOwnership(owners, new int[owners.Length], owners.Length);
+            string info = $"Байт {bit / 8}, бит {bit % 8}  ·  {(_littleEndian ? "Intel" : "Motorola")}";
+            if (owners[bit] is { } signal) info += $"  ·  {signal.Name} ({signal.Length} бит)";
+            AccessibleDescription = info;
+            _tip.SetToolTip(this, info);
+            _hover.Move(0, 0);
+            _hover.Move(1, keyboard ? 0 : 100);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (!Focused) { InvalidateCursor(); _cursorBit = -1; _hover.Move(0, 0); }
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            if (_dlc > 0) CursorAt(_binByteMode ? _binByteIndex * 8 : Math.Clamp(_selectionStartBit, 0, _dlc * 8 - 1), true);
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            base.OnLostFocus(e);
+            _keyboardAnchor = null;
+            _hover.Move(0, 0);
+        }
+
+        protected override bool IsInputKey(Keys keyData) =>
+            (keyData & Keys.KeyCode) is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Space || base.IsInputKey(keyData);
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (_dlc < 1 || e.KeyCode is not (Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Space)) return;
+            e.SuppressKeyPress = true;
+            int bit = Math.Clamp(_cursorBit, 0, _dlc * 8 - 1);
+            int row = bit / 8, index = bit % 8;
+            switch (e.KeyCode)
+            {
+                case Keys.Up: row--; break;
+                case Keys.Down: row++; break;
+                case Keys.Left: index++; break;
+                case Keys.Right: index--; break;
+                case Keys.Space:
+                    if (_mode == CanPayloadGridMode.Edit) CommitRange(_keyboardAnchor ?? bit, bit);
+                    else HandleViewModeClick(CellRect(row, 7 - index).Location);
+                    _keyboardAnchor = null;
+                    return;
+            }
+            if (e.Shift) _keyboardAnchor ??= bit; else _keyboardAnchor = null;
+            int next = (_binByteMode ? _binByteIndex : Math.Clamp(row, 0, _dlc - 1)) * 8 + Math.Clamp(index, 0, 7);
+            CursorAt(next, true);
+            if (_mode == CanPayloadGridMode.Edit && _keyboardAnchor is int start) CommitRange(start, next);
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
+            Focus();
+            _keyboardAnchor = null;
 
             if (_mode == CanPayloadGridMode.View)
             {
@@ -408,8 +506,13 @@ namespace logReader.UI
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (_dragAnchorBit is not int anchor) return;
-            if (!TryHitTest(e.Location, out int bit)) return;
+            if (!TryHitTest(e.Location, out int bit))
+            {
+                if (!Focused && _cursorBit != -1) { InvalidateCursor(); _cursorBit = -1; _tip.SetToolTip(this, null); }
+                return;
+            }
+            if (_dragAnchorBit == null) { CursorAt(bit, false); return; }
+            if (_dragHoverBit == bit) return;
             _dragHoverBit = bit;
             Invalidate();
         }
@@ -420,25 +523,26 @@ namespace logReader.UI
             if (_dragAnchorBit is not int anchor) return;
 
             Capture = false;
-            int payloadBits = _dlc * 8;
-            if (TryHitTest(e.Location, out int target))
-            {
-                bool built = _binByteMode
-                    ? TryBuildBinSelection(anchor, target, out int binStart, out int binLen)
-                    : BitMath.TryBuildSelectionFromGlobalBits(anchor, target, _littleEndian, payloadBits, out binStart, out binLen);
-
-                if (built)
-                {
-                    _suppressSelectionEvent = true;
-                    SetSelection(binStart, binLen, fireEvent: false);
-                    _suppressSelectionEvent = false;
-                    SelectionChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
-
+            if (TryHitTest(e.Location, out int target)) CommitRange(anchor, target);
             _dragAnchorBit = null;
             _dragHoverBit = null;
             Invalidate();
+        }
+
+        private void CommitRange(int anchor, int target)
+        {
+            int payloadBits = _dlc * 8;
+            bool built = _binByteMode
+                ? TryBuildBinSelection(anchor, target, out int binStart, out int binLen)
+                : BitMath.TryBuildSelectionFromGlobalBits(anchor, target, _littleEndian, payloadBits, out binStart, out binLen);
+
+            if (built)
+            {
+                _suppressSelectionEvent = true;
+                SetSelection(binStart, binLen, fireEvent: false);
+                _suppressSelectionEvent = false;
+                SelectionChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         private bool TryBuildBinSelection(int anchor, int target, out int startBit, out int length)

@@ -221,6 +221,22 @@ namespace logReader.UI
             };
             footer.Controls.Add(buttonOk);
             footer.Controls.Add(buttonCancel);
+            var summary = new Label { Name = "exportPreview", AutoSize = true, Tag = "muted",
+                Margin = new Padding(0, 10, 18, 0), MaximumSize = new Size(350, 0) };
+            void UpdatePreview()
+            {
+                string kind = _comboOutputFormat.SelectedIndex switch
+                {
+                    0 => "Книга Excel", 1 => "Таблица CSV", _ => "CSV для ДСТ Коннект"
+                };
+                summary.Text = kind + (_comboBatchMode.SelectedIndex switch
+                {
+                    1 => "  ·  объединение", 2 => "  ·  TRC по датам", _ => "  ·  отдельно для каждого лога"
+                });
+            }
+            _comboOutputFormat.SelectedIndexChanged += (_, _) => UpdatePreview();
+            _comboBatchMode.SelectedIndexChanged += (_, _) => UpdatePreview();
+            footer.Controls.Add(summary);
             var scroll = new Panel { Name = "saveOptionsScroll", Dock = DockStyle.Fill, AutoScroll = true, Tag = "background" };
             scroll.Controls.Add(body);
             bool layingOutBody = false;

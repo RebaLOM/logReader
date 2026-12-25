@@ -9,6 +9,36 @@ namespace logReader.UI
         private readonly Button _openButton;
         private readonly List<FormatConversionPair> _pairs;
         private readonly Action<string> _log;
+        private CancellationTokenSource? _conversion;
+        private readonly Label _feedback = new()
+        {
+            Name = "conversionStatus", AccessibleName = "Состояние конвертации",
+            Location = new Point(12, 189), Size = new Size(536, 44), AutoEllipsis = true
+        };
+        private readonly LogerProgressBar _progress = new()
+        {
+            AccessibleName = "Ход конвертации", Location = new Point(12, 176),
+            Size = new Size(536, 6), Visible = false, Maximum = 1000
+        };
+
+        private void Report(string message)
+        {
+            _log(message);
+            if (IsDisposed || Disposing) return;
+            if (InvokeRequired)
+            {
+                if (IsHandleCreated) BeginInvoke(() => ShowFeedback(message));
+                return;
+            }
+            ShowFeedback(message);
+        }
+
+        private void ShowFeedback(string message)
+        {
+            _feedback.Text = message;
+            _feedback.ForeColor = message.Contains("ошибка", StringComparison.OrdinalIgnoreCase)
+                ? ThemeManager.Current.Danger : ThemeManager.Current.Text;
+        }
         private readonly int? _matrixCsvPeriodMs;
         private bool _suppressOutputTextChanged;
         private bool _outputEditedByUser;
@@ -31,7 +61,7 @@ namespace logReader.UI
             MinimizeBox = false;
             MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(560, 230);
+            ClientSize = new Size(560, 295);
 
             var inputPathLabel = new Label
             {
@@ -46,6 +76,7 @@ namespace logReader.UI
                 Size = new Size(456, 23),
                 Text = initialPath
             };
+            _inputPathTextBox.AccessibleName = "Файл для конвертации";
             _inputPathTextBox.TextChanged += (_, _) =>
             {
                 ClearConversionResult();
@@ -57,7 +88,7 @@ namespace logReader.UI
             {
                 Text = "Обзор",
                 Location = new Point(474, 31),
-                Size = new Size(74, 25)
+                Size = new Size(74, 30)
             };
             browseInputButton.Click += (_, _) => BrowseInputFile();
 
@@ -97,6 +128,7 @@ namespace logReader.UI
                 Location = new Point(12, 144),
                 Size = new Size(456, 23),
             };
+            _outputPathTextBox.AccessibleName = "Файл после конвертации";
             _outputPathTextBox.TextChanged += (_, _) =>
             {
                 if (!_suppressOutputTextChanged)
@@ -111,23 +143,23 @@ namespace logReader.UI
             {
                 Text = "Обзор",
                 Location = new Point(474, 143),
-                Size = new Size(74, 25)
+                Size = new Size(74, 30)
             };
             browseOutputButton.Click += (_, _) => BrowseOutputFile();
 
             _convertButton = new Button
             {
                 Text = "Преобразовать",
-                Location = new Point(248, 188),
-                Size = new Size(110, 25)
+                Location = new Point(248, 244),
+                Size = new Size(110, 30)
             };
             _convertButton.Click += convertButton_Click;
 
             _openButton = new Button
             {
                 Text = "Открыть",
-                Location = new Point(364, 188),
-                Size = new Size(85, 25),
+                Location = new Point(364, 244),
+                Size = new Size(85, 30),
                 Enabled = false
             };
             _openButton.Click += openButton_Click;
@@ -136,10 +168,25 @@ namespace logReader.UI
             {
                 Text = "Закрыть",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(455, 188),
-                Size = new Size(93, 25)
+                Location = new Point(455, 244),
+                Size = new Size(93, 30)
             };
 
+            cancelButton.Click += (_, _) =>
+            {
+                if (_conversion == null) return;
+                _conversion.Cancel();
+                _feedback.Text = "Отмена…";
+            };
+            Controls.Add(_feedback);
+            Controls.Add(_progress);
+            FormClosing += (_, e) =>
+            {
+                if (_conversion == null) return;
+                e.Cancel = true;
+                _conversion.Cancel();
+                _feedback.Text = "Отмена…";
+            };
             Controls.Add(inputPathLabel);
             Controls.Add(_inputPathTextBox);
             Controls.Add(browseInputButton);
@@ -172,37 +219,61 @@ namespace logReader.UI
             }
 
             ClearConversionResult();
+            using var cts = new CancellationTokenSource();
+            _conversion = cts;
+            _progress.Value = 0;
+            _feedback.Text = "Преобразование…";
+            _feedback.ForeColor = ThemeManager.Current.Text;
+            var progress = new Progress<ProcessingProgress>(p =>
+            {
+                if (_conversion == cts && !cts.IsCancellationRequested)
+                {
+                    _progress.Value = (int)(Math.Clamp(p.Fraction, 0, 1) * 1000);
+                    _feedback.Text = $"Преобразование  ·  {_progress.Value / 10}%";
+                }
+            });
+            var context = new ProcessingContext(Report, progress, cts.Token);
             SetUiBusy(true);
             bool success;
             try
             {
-                success = await Task.Run(() => RunConversion(inputPath, outPath, pair));
+                success = await Task.Run(() => RunConversion(inputPath, outPath, pair, context));
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+                Report("Преобразование отменено.");
+                return;
             }
             catch (Exception ex)
             {
-                _log("Критическая ошибка: " + ex.Message);
+                Report("Критическая ошибка: " + ex.Message);
                 success = false;
             }
             finally
             {
+                _conversion = null;
                 SetUiBusy(false);
             }
 
             if (success)
+            {
                 SetConversionResult(outPath);
+                ShowFeedback("Файл сохранён: " + outPath);
+                _feedback.ForeColor = ThemeManager.Current.Success;
+            }
         }
 
         private void openButton_Click(object? sender, EventArgs e)
         {
             if (string.IsNullOrWhiteSpace(_convertedOutputPath))
             {
-                _log("Нет файла для открытия. Сначала выполните преобразование.");
+                Report("Нет файла для открытия. Сначала выполните преобразование.");
                 return;
             }
 
             if (!File.Exists(_convertedOutputPath))
             {
-                _log("Файл не найден: " + _convertedOutputPath);
+                Report("Файл не найден: " + _convertedOutputPath);
                 ClearConversionResult();
                 return;
             }
@@ -217,7 +288,7 @@ namespace logReader.UI
             }
             catch (Exception ex)
             {
-                _log("Не удалось открыть: " + ex.Message);
+                Report("Не удалось открыть: " + ex.Message);
             }
         }
 
@@ -230,6 +301,7 @@ namespace logReader.UI
         private void ClearConversionResult()
         {
             _convertedOutputPath = null;
+            _feedback.Text = "";
             _openButton.Enabled = false;
         }
 
@@ -244,30 +316,30 @@ namespace logReader.UI
 
             if (string.IsNullOrWhiteSpace(inputPath))
             {
-                _log("Ошибка: файл лога не найден.");
+                Report("Ошибка: файл лога не найден.");
                 return false;
             }
             if (Directory.Exists(inputPath))
             {
-                _log("Ошибка: для конвертации нужно выбрать файл, а не папку.");
+                Report("Ошибка: для конвертации нужно выбрать файл, а не папку.");
                 return false;
             }
             if (!File.Exists(inputPath))
             {
-                _log("Ошибка: файл лога не найден.");
+                Report("Ошибка: файл лога не найден.");
                 return false;
             }
 
             string inputExt = Path.GetExtension(inputPath);
             if (!inputExt.Equals(pair.SourceExtension, StringComparison.OrdinalIgnoreCase))
             {
-                _log($"Ошибка: выбранный файл не соответствует формату источника ({pair.SourceExtension}).");
+                Report($"Ошибка: выбранный файл не соответствует формату источника ({pair.SourceExtension}).");
                 return false;
             }
 
             if (string.IsNullOrWhiteSpace(outPath))
             {
-                _log("Ошибка: укажите путь выходного файла.");
+                Report("Ошибка: укажите путь выходного файла.");
                 return false;
             }
 
@@ -277,7 +349,7 @@ namespace logReader.UI
             string? outDir = Path.GetDirectoryName(outPath);
             if (!string.IsNullOrEmpty(outDir) && !Directory.Exists(outDir))
             {
-                _log($"Ошибка: директория для сохранения не существует: {outDir}");
+                Report($"Ошибка: директория для сохранения не существует: {outDir}");
                 return false;
             }
 
@@ -285,7 +357,7 @@ namespace logReader.UI
             string inFull = Path.GetFullPath(inputPath);
             if (outFull.Equals(inFull, StringComparison.OrdinalIgnoreCase))
             {
-                _log("Ошибка: файл вывода совпадает с файлом лога. Укажите другой путь.");
+                Report("Ошибка: файл вывода совпадает с файлом лога. Укажите другой путь.");
                 return false;
             }
 
@@ -294,7 +366,7 @@ namespace logReader.UI
                 try { using var fs = new FileStream(outPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
                 catch
                 {
-                    _log("Ошибка: выходной файл уже открыт в другой программе. Закройте его и попробуйте снова.");
+                    Report("Ошибка: выходной файл уже открыт в другой программе. Закройте его и попробуйте снова.");
                     return false;
                 }
             }
@@ -310,9 +382,8 @@ namespace logReader.UI
             return true;
         }
 
-        private bool RunConversion(string inputPath, string outPath, FormatConversionPair pair)
+        private bool RunConversion(string inputPath, string outPath, FormatConversionPair pair, ProcessingContext context)
         {
-            var context = new ProcessingContext(_log);
             ProcessingResult result = pair.Id switch
             {
                 "trc_to_asc" => new TrcToAscConverter().Convert(inputPath, outPath, context),
@@ -324,6 +395,12 @@ namespace logReader.UI
 
         private void SetUiBusy(bool busy)
         {
+            _progress.Visible = busy;
+            if (CancelButton is Button close)
+            {
+                close.Text = busy ? "Отменить" : "Закрыть";
+                close.DialogResult = busy ? DialogResult.None : DialogResult.Cancel;
+            }
             _inputPathTextBox.Enabled = !busy;
             _outputPathTextBox.Enabled = !busy;
             _pairComboBox.Enabled = !busy;
@@ -331,7 +408,7 @@ namespace logReader.UI
             {
                 if (control is Button button
                     && button != _convertButton
-                    && button != _openButton)
+                    && button != _openButton && button != CancelButton)
                 {
                     button.Enabled = !busy;
                 }

@@ -87,6 +87,14 @@ namespace logReader.UI
                 Close();
             };
             root.Controls.Add(btnDbf, 2, 1);
+            foreach (var (button, hint) in new[] { (btnXlsx, "Excel · таблица параметров и сигналов"),
+                (btnDbc, "DBC · база CAN-сообщений и сигналов"), (btnDbf, "DBF · описание CAN для BUSMASTER") })
+            {
+                button.AccessibleDescription = hint;
+                button.MouseEnter += (_, _) => header.Text = hint;
+                button.Enter += (_, _) => header.Text = hint;
+                button.MouseLeave += (_, _) => header.Text = ActiveControl?.AccessibleDescription ?? "Выберите тип создаваемого файла";
+            }
 
             var bottom = new FlowLayoutPanel
             {

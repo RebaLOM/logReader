@@ -33,7 +33,7 @@ namespace logReader.UI
             _list.Dock = DockStyle.Fill;
             _list.View = View.Details;
             _list.FullRowSelect = true;
-            _list.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            _list.HeaderStyle = ColumnHeaderStyle.Clickable;
             _list.VirtualMode = true;
             _list.Columns.Add("ID посылки");
             _list.Columns.Add("Кол-во посылок", -2, HorizontalAlignment.Right);
@@ -41,6 +41,26 @@ namespace logReader.UI
             {
                 var (id, count) = _filtered[e.ItemIndex];
                 e.Item = new ListViewItem(new[] { id, count.ToString("N0", System.Globalization.CultureInfo.CurrentCulture) });
+            };
+            int sort = -1;
+            bool ascending = true;
+            _list.ColumnClick += (_, e) =>
+            {
+                ascending = sort == e.Column ? !ascending : e.Column == 0;
+                sort = e.Column;
+                _packets.Sort((a, b) => (ascending ? 1 : -1) * (sort == 0
+                    ? StringComparer.OrdinalIgnoreCase.Compare(a.ID, b.ID) : a.Count.CompareTo(b.Count)));
+                _list.Columns[0].Text = "ID посылки" + (sort == 0 ? ascending ? " ↑" : " ↓" : "");
+                _list.Columns[1].Text = "Кол-во посылок" + (sort == 1 ? ascending ? " ↑" : " ↓" : "");
+                ApplyFilter();
+            };
+            _list.AccessibleName = "CAN ID и количество посылок";
+            _list.KeyDown += (_, e) =>
+            {
+                if (!e.Control || e.KeyCode != Keys.C || _list.SelectedIndices.Count == 0) return;
+                e.SuppressKeyPress = true;
+                try { Clipboard.SetText(string.Join(Environment.NewLine, _list.SelectedIndices.Cast<int>().Select(i => _filtered[i].ID))); }
+                catch (System.Runtime.InteropServices.ExternalException) { System.Media.SystemSounds.Beep.Play(); }
             };
             _list.Resize += (_, _) => FitColumns();
             scrollPanel.AutoScroll = false;
@@ -106,6 +126,8 @@ namespace logReader.UI
                 ? $"Уникальных ID: {_packets.Count}   Всего посылок: {totalPackets:N0}"
                 : $"Найдено ID: {_filtered.Count} из {_packets.Count}   Посылок: {filteredPackets:N0} из {totalPackets:N0}";
 
+            if (_filtered.Count == 0) labelCount.Text = query.Length == 0 ? "В логе нет посылок" : "Нет совпадений. Измените запрос.";
+            _list.SelectedIndices.Clear();
             _list.VirtualListSize = _filtered.Count;
             _list.Invalidate();
             FitColumns();
@@ -114,7 +136,7 @@ namespace logReader.UI
         private void FitColumns()
         {
             if (_list.Columns.Count < 2) return;
-            int countWidth = TextRenderer.MeasureText("Кол-во посылок", _list.Font).Width + 20;
+            int countWidth = TextRenderer.MeasureText("Кол-во посылок ↑", _list.Font).Width + 20;
             _list.Columns[1].Width = countWidth;
             _list.Columns[0].Width = Math.Max(80, _list.ClientSize.Width - countWidth);
         }

@@ -47,7 +47,7 @@ namespace logReader.UI
 
         private void BuildLayout()
         {
-            _lblInfo.Text = $"Файл: {_path}";
+            _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {_path}";
 
             _grid.Dock = DockStyle.Fill;
             _grid.AllowUserToAddRows = false;
@@ -115,7 +115,7 @@ namespace logReader.UI
                 _signals = CompositeExcelFile.ReadAll(_path, null, _skippedRows);
                 RefreshGrid();
                 if (_skippedRows.Count > 0)
-                    _lblInfo.Text = $"Файл: {_path}   (некорректных строк: {_skippedRows.Count} — см. предупреждение при сохранении)";
+                    _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {_path}   (некорректных строк: {_skippedRows.Count} — см. предупреждение при сохранении)";
             }
             catch (Exception ex)
             {
@@ -199,7 +199,7 @@ namespace logReader.UI
             if (idx < 0 || idx >= _signals.Count) return;
 
             var sig = _signals[idx];
-            var confirm = ThemedMessageBox.Show(
+            var confirm = ThemedMessageBox.ConfirmDelete(
                 this,
                 $"Удалить параметр '{sig.Param}' (блок {sig.Block})?",
                 "Подтверждение",

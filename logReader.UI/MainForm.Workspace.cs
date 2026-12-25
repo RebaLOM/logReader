@@ -24,7 +24,24 @@ public partial class MainForm
     private Button _navDecoder = null!;
     private Button _buttonTheme = null!;
     private bool _workspaceReady;
-    private RowStyle _executionFooterRow = null!;
+    private ColumnStyle _railWidth = null!;
+    private RowStyle _headerHeight = null!;
+    private Label _operationHint = null!;
+    private Label _dropHint = null!;
+    private Motion _navigation = null!;
+    private WorkspaceCardPanel _sourceCard = null!;
+    private Label _notice = null!;
+    private Motion _noticeFade = null!;
+    private System.Windows.Forms.Timer _noticeTimer = null!;
+    private readonly System.Diagnostics.Stopwatch _elapsed = new();
+    private string? _resultInfo;
+    private bool _compact;
+    private int _probeVersion;
+    private string? _outputIssue;
+    private bool _probing;
+    private bool _folder;
+    private bool _sourceExists;
+    private string _sourceSize = "";
     private string? _workspaceErrorSummary;
     private string _workspaceErrorInputs = "";
 
@@ -114,7 +131,7 @@ public partial class MainForm
     {
         var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Tag = "background" };
         DeferWorkspaceLayout(shell);
-        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 188));
+        shell.ColumnStyles.Add(_railWidth = new ColumnStyle(SizeType.Absolute, 188));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(shell);
@@ -125,7 +142,7 @@ public partial class MainForm
             Padding = new Padding(24, 0, 24, 20), Margin = Padding.Empty, Tag = "background"
         };
         DeferWorkspaceLayout(workspace);
-        workspace.RowStyles.Add(new RowStyle(SizeType.Absolute, 108));
+        workspace.RowStyles.Add(_headerHeight = new RowStyle(SizeType.Absolute, 86));
         workspace.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         workspace.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.Controls.Add(workspace, 1, 0);
@@ -153,7 +170,9 @@ public partial class MainForm
                 // Clear an earlier error, but retain validation raised by this same edit.
                 if (_workspaceErrorSummary != null && _workspaceErrorInputs != WorkspaceInputs())
                     ClearWorkspaceError();
+                _resultInfo = null;
                 buttonOpenOutput.Visible = false;
+                ProbePaths();
                 RefreshWorkspaceSummary();
             };
         textBoxLog.TextChanged += (_, _) =>
@@ -166,7 +185,8 @@ public partial class MainForm
             }
         };
         labelFilterStatus.TextChanged += (_, _) => RefreshWorkspaceSummary();
-        buttonOpenOutput.VisibleChanged += (_, _) => { ResizeExecutionFooter(); RefreshWorkspaceSummary(); };
+        buttonOpenOutput.VisibleChanged += (_, _) => { UpdateExecution(); RefreshWorkspaceSummary(); };
+        ConfigureSource();
         textBoxCanLog.AllowDrop = true;
         _sessionPage.AllowDrop = true;
         textBoxCanLog.DragEnter += SourceDragEnter;
@@ -178,7 +198,7 @@ public partial class MainForm
         _workspaceReady = true;
         ThemeManager.Attach(this);
         ThemeManager.ThemeChanged += WorkspaceThemeChanged;
-        Shown += (_, _) => RefreshWorkspaceSummary();
+        Shown += (_, _) => { ResizeWorkspaceInspector(); ProbePaths(); RefreshWorkspaceSummary(); };
         SelectWorkspacePage(false);
         RefreshWorkspaceSummary();
         // Release batched containers; the root layout arranges their final widths once.
@@ -193,10 +213,10 @@ public partial class MainForm
         var rail = new TableLayoutPanel
         {
             Name = "workspaceNavigation", Tag = "rail", Dock = DockStyle.Fill,
-            ColumnCount = 1, RowCount = 6, Padding = new Padding(14, 26, 14, 18), Margin = Padding.Empty
+            ColumnCount = 1, RowCount = 6, Padding = new Padding(12, 19, 12, 16), Margin = Padding.Empty
         };
         DeferWorkspaceLayout(rail);
-        foreach (var height in new[] { 104, 28, 100 }) rail.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        foreach (var height in new[] { 72, 28, 100 }) rail.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         rail.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         rail.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
         rail.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
@@ -221,8 +241,17 @@ public partial class MainForm
         {
             button.AutoSize = false; button.Dock = DockStyle.Top; button.Width = 160; button.Height = 42;
             button.TextAlign = ContentAlignment.MiddleLeft; button.Margin = new Padding(0, 0, 0, 6);
+            button.Margin = new Padding(6, 0, 0, 6);
             nav.Controls.Add(button);
         }
+        _navigation = new Motion(nav, nav.Invalidate);
+        nav.Paint += (_, e) =>
+        {
+            int y = _navSession.Top + (int)((_navDecoder.Top - _navSession.Top) * _navigation.Value);
+            using var brush = new SolidBrush(ThemeManager.Current.Accent);
+            e.Graphics.FillRectangle(brush, 0, y + LogicalToDeviceUnits(7), LogicalToDeviceUnits(3),
+                Math.Max(1, _navSession.Height - LogicalToDeviceUnits(14)));
+        };
         rail.Controls.Add(nav, 0, 2);
         var tools = WorkspaceStack();
         foreach (var button in new[] { buttonTrcToAsc, buttonHelp })
@@ -233,7 +262,10 @@ public partial class MainForm
         }
         rail.Controls.Add(tools, 0, 4);
         _buttonTheme = WorkspaceButton("Светлая тема", "buttonTheme", (_, _) =>
-            ThemeManager.SetMode(ThemeManager.Mode == ThemeMode.Dark ? ThemeMode.Light : ThemeMode.Dark));
+            {
+                if (_displaySettings.FollowWindows && !ApplyDisplaySettings(_displaySettings with { FollowWindows = false })) return;
+                ThemeManager.SetMode(ThemeManager.Mode == ThemeMode.Dark ? ThemeMode.Light : ThemeMode.Dark);
+            });
         _buttonTheme.AutoSize = false; _buttonTheme.Dock = DockStyle.Top; _buttonTheme.Width = 160;
         rail.Controls.Add(_buttonTheme, 0, 5);
         return rail;
@@ -243,21 +275,58 @@ public partial class MainForm
     {
         var header = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2,
-            Padding = new Padding(0, 18, 0, 16), Margin = Padding.Empty, Tag = "background"
+            Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2,
+            Padding = new Padding(0, 8, 0, 4), Margin = Padding.Empty, Tag = "background"
         };
         DeferWorkspaceLayout(header);
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
+        _notice = new Label
+        {
+            Name = "sessionNotice", Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter,
+            Margin = new Padding(6, 8, 6, 8), Visible = false, Tag = "background"
+        };
+        _noticeFade = new Motion(_notice, () =>
+        {
+            var palette = ThemeManager.Current;
+            _notice.BackColor = UiPaint.Blend(palette.Background, palette.AccentSoft, _noticeFade!.Value);
+            _notice.ForeColor = UiPaint.Blend(palette.Background, palette.Text, _noticeFade.Value);
+            if (_noticeFade.Value == 0) _notice.Visible = false;
+        });
+        _noticeTimer = new System.Windows.Forms.Timer(components!) { Interval = 3200 };
+        _noticeTimer.Tick += (_, _) => { _noticeTimer.Stop(); _noticeFade.Move(0, 150); };
+        header.Controls.Add(_notice, 1, 0);
+        header.SetRowSpan(_notice, 2);
         _workspaceTitle = WorkspaceLabel("Обработка логов");
-        _workspaceTitle.Font = WorkspaceFont(23F, FontStyle.Bold);
+        _workspaceTitle.Margin = Padding.Empty;
+        _workspaceTitle.AutoSize = false;
+        _workspaceTitle.AutoEllipsis = true;
+        _workspaceTitle.Dock = DockStyle.Fill;
+        header.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _workspaceTitle.Font = WorkspaceFont(21F, FontStyle.Bold);
         _workspaceSubtitle = WorkspaceLabel("Устройства, сигналы и составные параметры.", tag: "muted");
         _workspaceSubtitle.Visible = false;
         _workspaceState = WorkspaceLabel("Новый сеанс", "workspaceState", "muted");
+        _workspaceState.AutoSize = false;
+        _workspaceState.AutoEllipsis = true;
+        header.SetRowSpan(_workspaceState, 2);
         _workspaceState.Dock = DockStyle.Fill; _workspaceState.TextAlign = ContentAlignment.MiddleRight;
         header.Controls.Add(_workspaceTitle, 0, 0);
-        header.Controls.Add(_workspaceSubtitle, 0, 1); header.Controls.Add(_workspaceState, 1, 0);
+        header.Controls.Add(_workspaceSubtitle, 0, 1); header.Controls.Add(_workspaceState, 2, 0);
         return header;
+    }
+
+    private void NotifySession(string text)
+    {
+        if (!_workspaceReady || !Visible || IsDisposed) return;
+        _noticeTimer.Stop();
+        _notice.Text = text;
+        _notice.Visible = true;
+        _sourceFilesToolTip.SetToolTip(_notice, text);
+        _noticeFade.Move(1, 180);
+        _noticeTimer.Start();
     }
 
     private Panel BuildSessionPage()
@@ -276,9 +345,10 @@ public partial class MainForm
         _sourceInfo.Margin = new Padding(0, 0, 0, 4);
         source.Controls.Add(_sourceName); source.Controls.Add(_sourceInfo);
         source.Controls.Add(textBoxCanLog); source.Controls.Add(WorkspaceActions(buttonCANlog, buttonViewLog, buttonDtcDiagnostics));
-        var hint = WorkspaceLabel("Перетащите файл или папку в поле источника.", tag: "muted");
+        var hint = _dropHint = WorkspaceLabel("Перетащите файл или папку в поле источника.", tag: "muted");
         hint.Margin = new Padding(0, 8, 0, 0); source.Controls.Add(hint);
-        stack.Controls.Add(WorkspaceCard("Источник данных", "01  /  ВХОДНЫЕ ДАННЫЕ", source));
+        _sourceCard = (WorkspaceCardPanel)WorkspaceCard("Источник данных", "01  /  ВХОДНЫЕ ДАННЫЕ", source);
+        stack.Controls.Add(_sourceCard);
         var decoder = WorkspaceStack();
         _decoderName = WorkspaceLabel("Описание посылок не выбрано", "decoderName");
         _decoderName.AutoSize = false; _decoderName.Dock = DockStyle.Top; _decoderName.Height = 24; _decoderName.AutoEllipsis = true;
@@ -321,19 +391,20 @@ public partial class MainForm
         var inspector = new Panel
         {
             Name = "exportInspector", Dock = DockStyle.Fill,
-            Tag = "surface", Padding = new Padding(20), Margin = Padding.Empty
+            Tag = "surface", Padding = new Padding(16), Margin = Padding.Empty
         };
         DeferWorkspaceLayout(inspector);
+        UiPaint.Surface(inspector);
         var stack = WorkspaceStack();
-        var heading = WorkspaceLabel("Экспорт"); heading.Font = WorkspaceFont(18F, FontStyle.Bold);
+        var heading = WorkspaceLabel("Экспорт"); heading.Font = WorkspaceFont(16F, FontStyle.Bold);
         var kicker = WorkspaceLabel("03  /  РЕЗУЛЬТАТ", tag: "muted"); kicker.Font = WorkspaceFont(8F, FontStyle.Bold);
         stack.Controls.Add(kicker); stack.Controls.Add(heading);
         _exportFormat = WorkspaceLabel("CSV", "exportFormat");
-        _exportFormat.Font = WorkspaceFont(12F, FontStyle.Bold); _exportFormat.Margin = new Padding(0, 12, 0, 4);
+        _exportFormat.Font = WorkspaceFont(12F, FontStyle.Bold); _exportFormat.Margin = new Padding(0, 8, 0, 4);
         _exportMode = WorkspaceLabel("Отдельный файл для каждого лога", "exportMode", "muted");
-        _exportMode.AutoSize = false; _exportMode.Dock = DockStyle.Top; _exportMode.Height = 30;
+        _exportMode.AutoSize = false; _exportMode.Dock = DockStyle.Top; _exportMode.Height = 22;
         stack.Controls.Add(_exportFormat); stack.Controls.Add(_exportMode);
-        labelResult.Margin = new Padding(0, 12, 0, 4); stack.Controls.Add(labelResult);
+        labelResult.Margin = new Padding(0, 8, 0, 4); stack.Controls.Add(labelResult);
         stack.Controls.Add(textBoxOutput); stack.Controls.Add(WorkspaceActions(buttonOutput));
         stack.Controls.Add(WorkspaceActions(buttonSaveOptions));
         stack.Controls.Add(WorkspaceActions(buttonDisplaySettings));
@@ -347,22 +418,25 @@ public partial class MainForm
         DeferWorkspaceLayout(layout);
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _executionFooterRow = new RowStyle(SizeType.Absolute, 96);
-        layout.RowStyles.Add(_executionFooterRow);
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 118));
         var settings = new Panel { Name = "exportSettings", Dock = DockStyle.Fill, AutoScroll = true, Margin = Padding.Empty };
         DeferWorkspaceLayout(settings);
         settings.Controls.Add(stack);
         layout.Controls.Add(settings, 0, 0);
-        var execution = WorkspaceStack();
-        execution.Name = "executionActions";
-        execution.IncludeChild = child => child != progressBarProcess && child != labelProgress && child != buttonCancel || IsBusy;
-        execution.Padding = new Padding(0, 12, 0, 0);
-        buttonProcess.Margin = new Padding(0, 0, 0, 8);
-        buttonProcess.MinimumSize = new Size(100, 46);
-        execution.Controls.Add(buttonProcess); execution.Controls.Add(progressBarProcess); execution.Controls.Add(labelProgress);
-        execution.Controls.Add(buttonCancel); execution.Controls.Add(WorkspaceActions(buttonOpenOutput));
-        var shortcut = WorkspaceLabel("Ctrl + Enter — обработать", tag: "muted");
-        shortcut.Font = WorkspaceFont(8F); shortcut.Margin = new Padding(0, 10, 0, 0); execution.Controls.Add(shortcut);
+        var execution = new Panel { Dock = DockStyle.Fill, Name = "executionActions", Margin = Padding.Empty };
+        _operationHint = WorkspaceLabel("Ctrl + Enter — обработать", "operationHint", "muted");
+        _operationHint.AutoSize = false;
+        _operationHint.AutoEllipsis = labelProgress.AutoEllipsis = true;
+        _operationHint.TextAlign = ContentAlignment.MiddleCenter;
+        foreach (var button in new[] { buttonProcess, buttonCancel, buttonOpenOutput })
+        {
+            button.Dock = DockStyle.None;
+            button.AutoSize = false;
+        }
+        progressBarProcess.Dock = labelProgress.Dock = DockStyle.None;
+        execution.Controls.AddRange([buttonProcess, buttonCancel, buttonOpenOutput, progressBarProcess, labelProgress, _operationHint]);
+        execution.Resize += (_, _) => LayoutExecution(execution);
+        LayoutExecution(execution);
         layout.Controls.Add(execution, 0, 1);
         inspector.Controls.Add(layout);
         return inspector;
@@ -371,6 +445,19 @@ public partial class MainForm
     private static Label AddReadiness(Control stack, string text)
     {
         var label = WorkspaceLabel("○  " + text, tag: "muted");
+        var transition = new Motion(label, label.Invalidate);
+        label.TextChanged += (_, _) =>
+        {
+            if (!label.Text.StartsWith("✓")) return;
+            transition.Move(0, 0);
+            transition.Move(1, 160);
+        };
+        label.Paint += (_, e) =>
+        {
+            if (!label.Text.StartsWith("✓") || transition.Value >= 1) return;
+            using var mask = new SolidBrush(Color.FromArgb((int)(255 * (1 - transition.Value)), label.BackColor));
+            e.Graphics.FillRectangle(mask, 0, 0, label.LogicalToDeviceUnits(14), label.Height);
+        };
         label.Dock = DockStyle.Top; label.AutoSize = false; label.AutoEllipsis = true; label.Height = 25; label.Margin = Padding.Empty;
         stack.Controls.Add(label);
         return label;
@@ -384,18 +471,20 @@ public partial class MainForm
             Padding = new Padding(14, 10, 14, 8), Margin = Padding.Empty, Tag = "surface"
         };
         DeferWorkspaceLayout(journal);
+        UiPaint.Surface(journal);
         journal.RowStyles.Add(new RowStyle(SizeType.Absolute, 26)); journal.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var title = WorkspaceLabel("ЖУРНАЛ ОПЕРАЦИЙ", tag: "muted"); title.Font = WorkspaceFont(8F, FontStyle.Bold);
-        journal.Controls.Add(title, 0, 0); journal.Controls.Add(textBoxLog, 0, 1); contentSplit.Panel2.Controls.Add(journal);
+        JournalTools(journal, title); journal.Controls.Add(textBoxLog, 0, 1); contentSplit.Panel2.Controls.Add(journal);
     }
 
     private void SelectWorkspacePage(bool decoder)
     {
         if (!_workspaceReady) return;
+        _navigation.Move(decoder ? 1 : 0, ModifierKeys.HasFlag(Keys.Control) ? 0 : 200);
         _sessionPage.Visible = !decoder; _decoderPage.Visible = decoder;
         (decoder ? _decoderPage : _sessionPage).BringToFront();
         _workspaceTitle.Text = decoder ? "Декодирование" : "Обработка логов";
-        _workspaceSubtitle.Visible = decoder;
+        _workspaceSubtitle.Visible = decoder && !_compact;
         _navSession.Tag = decoder ? "nav" : "nav-active"; _navDecoder.Tag = decoder ? "nav-active" : "nav";
         ThemeManager.Apply(_navSession); ThemeManager.Apply(_navDecoder);
     }
@@ -412,17 +501,23 @@ public partial class MainForm
         var palette = ThemeManager.Current;
         var input = textBoxCanLog.Text.Trim();
         bool hasSelection = _selectedLogFiles.Length != 0;
-        bool isFolder = !hasSelection && Directory.Exists(input);
-        bool hasSource = hasSelection || isFolder || File.Exists(input);
+        bool isFolder = !hasSelection && _folder;
+        bool hasSource = _sourceExists;
         bool hasDecoder = _cachedDevices is { Count: > 0 };
-        bool hasOutput = !string.IsNullOrWhiteSpace(textBoxOutput.Text);
-        _sourceName.Text = hasSelection ? string.Join(", ", _selectedLogFiles.Select(Path.GetFileName))
-            : hasSource ? Path.GetFileName(input.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) : "Добавьте CAN-лог";
+        bool hasOutput = !_probing && _outputIssue == null && !string.IsNullOrWhiteSpace(textBoxOutput.Text);
+        _sourceName.Text = hasSelection ? SelectedFilesText + "  ·  двойной щелчок для выбора"
+            : hasSource ? Path.GetFileName(input.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) : _probing ? "Проверка источника…" : input.Length > 0 ? "Источник не найден" : "Добавьте CAN-лог";
         _sourceInfo.Text = hasSelection ? "Пакетная обработка выбранных логов"
             : isFolder ? "Пакетная обработка папки · CSV / TRC / ASC / TXT"
             : hasSource ? $"{Path.GetExtension(input).TrimStart('.').ToUpperInvariant()}  /  один файл" : "CSV · TRC · ASC · TXT CANfox / PCAN-View";
+        _sourceInfo.Text += _sourceSize;
+        _sourceFilesToolTip.SetToolTip(_sourceName, hasSelection ? "Дважды щёлкните по полю источника или нажмите Alt+↓" : input);
+        _sourceFilesToolTip.SetToolTip(textBoxOutput, textBoxOutput.Text);
+        _sourceInfo.AutoEllipsis = true;
         _decoderName.Text = hasDecoder ? Path.GetFileName(textBoxDevices.Text) : "Описание посылок не выбрано";
         _decoderInfo.Text = hasDecoder ? labelFilterStatus.Text + (string.IsNullOrWhiteSpace(textBoxComposites.Text) ? "" : "\nУказан путь составных параметров") : "Подключите XLSX, DBC или DBF в разделе декодирования.";
+        if (_loadingDescription) _decoderName.Text = "Загрузка описания…";
+        _sourceFilesToolTip.SetToolTip(_decoderName, textBoxDevices.Text);
         _exportFormat.Text = _saveOptions.OutputFormat switch
         {
             OutputFormat.Xlsx => "Excel / XLSX", OutputFormat.Csv => "Табличные данные / CSV", _ => "DST Connect / CSV"
@@ -435,7 +530,14 @@ public partial class MainForm
         } : "Один лог → один результат";
         SetReadiness(_readinessSource, hasSource, "Источник логов", palette.Success, palette.Muted);
         SetReadiness(_readinessDecoder, hasDecoder, "Описание посылок", palette.Success, palette.Muted);
-        SetReadiness(_readinessOutput, hasOutput, "Путь результата", palette.Success, palette.Muted);
+        SetReadiness(_readinessOutput, hasOutput, _probing ? "Проверка пути…" : _outputIssue ?? "Путь результата",
+            palette.Success, _outputIssue != null ? palette.Danger : palette.Muted);
+        _sourceFilesToolTip.SetToolTip(_readinessOutput, _outputIssue ?? textBoxOutput.Text);
+        if (!IsBusy && !buttonOpenOutput.Visible)
+        {
+            _operationHint.Text = _outputIssue ?? _resultInfo ?? "Ctrl + Enter — обработать";
+            _operationHint.ForeColor = _outputIssue == null ? palette.Muted : palette.Danger;
+        }
         _buttonTheme.Text = ThemeManager.Mode == ThemeMode.Dark ? "☀   Светлая тема" : "◐   Тёмная тема";
         if (_workspaceErrorSummary != null)
         {
@@ -448,13 +550,14 @@ public partial class MainForm
             _workspaceState.ForeColor = buttonOpenOutput.Visible ? palette.Success : palette.Muted;
         }
         labelFilterStatus.ForeColor = palette.Muted;
+        _sourceFilesToolTip.SetToolTip(_workspaceState, _workspaceState.Text);
         var brand = Controls.Find("brandMark", true).FirstOrDefault();
         if (brand != null) { brand.BackColor = palette.Accent; brand.ForeColor = palette.AccentText; }
     }
 
     private static void SetReadiness(Label label, bool ready, string text, Color success, Color muted)
     {
-        label.Text = (ready ? "●  " : "○  ") + text; label.ForeColor = ready ? success : muted;
+        label.Text = (ready ? "✓  " : "○  ") + text; label.ForeColor = ready ? success : muted;
     }
 
     private void UpdateWorkspaceStatusFromLog(string message)
@@ -522,7 +625,7 @@ public partial class MainForm
 
     private void UpdateWorkspaceBusy(bool busy)
     {
-        if (busy) ClearWorkspaceError();
+        if (busy) { ClearWorkspaceError(); _resultInfo = null; _noticeFade.Move(0, 0); }
         foreach (Control control in new Control[]
         {
             textBoxCanLog, textBoxDevices, textBoxComposites, textBoxOutput,
@@ -532,23 +635,47 @@ public partial class MainForm
         }) control.Enabled = !busy;
         _workspaceState.Text = busy ? "●  Выполняется операция" : "○  Настройка сеанса";
         _workspaceState.ForeColor = busy ? ThemeManager.Current.Text : ThemeManager.Current.Muted;
-        ResizeExecutionFooter(busy);
+        UpdateExecution(busy);
         if (!busy) RefreshWorkspaceSummary();
+    }
+
+    private void LayoutExecution(Panel panel)
+    {
+        int D(int n) => LogicalToDeviceUnits(n);
+        int w = panel.ClientSize.Width;
+        buttonProcess.SetBounds(0, D(10), w, D(44));
+        buttonOpenOutput.SetBounds(0, D(60), w, D(34));
+        _operationHint.SetBounds(0, buttonOpenOutput.Visible ? D(95) : D(62), w, D(22));
+        labelProgress.SetBounds(0, D(6), w, D(40));
+        progressBarProcess.SetBounds(0, D(50), w, D(8));
+        buttonCancel.SetBounds(0, D(68), w, D(40));
+    }
+
+    private void UpdateExecution(bool? running = null)
+    {
+        bool busy = running ?? IsBusy;
+        buttonProcess.Visible = !busy;
+        _operationHint.Visible = !busy;
+        if (buttonOpenOutput.Visible)
+            _operationHint.Text = _resultInfo ?? "Результат готов";
+        LayoutExecution((Panel)buttonProcess.Parent!);
     }
 
     private void ResizeWorkspaceInspector()
     {
-        if (_workspaceReady)
+        if (!_workspaceReady || IsDisposed) return;
+        _compact = _displaySettings.CompactLayout || ClientSize.Height < LogicalToDeviceUnits(820);
+        _railWidth.Width = LogicalToDeviceUnits(_compact || ClientSize.Width < LogicalToDeviceUnits(1150) ? 170 : 188);
+        _headerHeight.Height = LogicalToDeviceUnits(_compact ? 72 : 86);
+        _workspaceColumns.ColumnStyles[1].Width = LogicalToDeviceUnits(_workspaceColumns.Width < LogicalToDeviceUnits(850) ? 276 : 306);
+        _dropHint.Visible = !_compact;
+        _sourceName.Height = LogicalToDeviceUnits(_compact ? 22 : 24);
+        _workspaceSubtitle.Visible = _decoderPage.Visible && !_compact;
+        if (_dropHint.Parent is VerticalStackPanel stack)
         {
-            _workspaceColumns.ColumnStyles[1].Width = LogicalToDeviceUnits(_workspaceColumns.Width < LogicalToDeviceUnits(850) ? 276 : 306);
-            ResizeExecutionFooter();
+            stack.IncludeChild = c => c != _dropHint || !_compact;
+            stack.PerformLayout();
         }
-    }
-
-    private void ResizeExecutionFooter(bool? busy = null)
-    {
-        if (_executionFooterRow != null)
-            _executionFooterRow.Height = LogicalToDeviceUnits((busy ?? IsBusy) ? 188 : buttonOpenOutput.Visible ? 144 : 96);
     }
 
     private void WorkspaceKeyDown(object? sender, KeyEventArgs e)
@@ -557,7 +684,7 @@ public partial class MainForm
         if (e.KeyCode == Keys.F1) buttonHelp.PerformClick();
         else if (e.Control && e.KeyCode == Keys.D1) SelectWorkspacePage(false);
         else if (e.Control && e.KeyCode == Keys.D2) SelectWorkspacePage(true);
-        else if (e.Control && e.KeyCode == Keys.L) textBoxLog.Focus();
+        else if (e.Control && e.KeyCode == Keys.L) { ShowJournal(); textBoxLog.Focus(); }
         else if (e.KeyCode == Keys.Escape && IsBusy) buttonCancel.PerformClick();
         else if (e.Control && e.KeyCode == Keys.Enter && !IsBusy) buttonProcess.PerformClick();
         else if (e.Control && e.KeyCode == Keys.O && !IsBusy) { SelectWorkspacePage(false); buttonCANlog.PerformClick(); }
@@ -567,11 +694,14 @@ public partial class MainForm
 
     private void SourceDragEnter(object? sender, DragEventArgs e)
     {
-        if (!IsBusy && e.Data?.GetData(DataFormats.FileDrop) is string[] { Length: > 0 }) e.Effect = DragDropEffects.Copy;
+        bool valid = !IsBusy && e.Data?.GetData(DataFormats.FileDrop) is string[] paths && CanDrop(paths);
+        e.Effect = valid ? DragDropEffects.Copy : DragDropEffects.None;
+        _sourceCard.Highlight(valid);
     }
 
     private void SourceDragDrop(object? sender, DragEventArgs e)
     {
+        _sourceCard.Highlight(false);
         if (IsBusy || e.Data?.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths) return;
         if (paths.Length == 1 && Directory.Exists(paths[0]))
         {
@@ -592,6 +722,8 @@ public partial class MainForm
 
     private void ReleaseWorkspace()
     {
+        _probeVersion++;
+        _descriptionVersion++;
         ThemeManager.ThemeChanged -= WorkspaceThemeChanged;
         foreach (var font in _workspaceFonts) font.Dispose();
         _workspaceFonts.Clear();

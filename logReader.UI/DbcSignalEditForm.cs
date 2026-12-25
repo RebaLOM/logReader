@@ -191,6 +191,8 @@ namespace logReader.UI
             _payloadGrid.ShowLegend = false;
             _payloadGrid.Dlc = _messageDlc;
             _payloadGrid.Location = new Point(12, 258);
+            _payloadGrid.Width = ClientSize.Width - 24;
+            Shown += (_, _) => _payloadGrid.Width = ClientSize.Width - 2 * _payloadGrid.Left;
             _payloadGrid.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 
             _btnOk.Text = "Применить";

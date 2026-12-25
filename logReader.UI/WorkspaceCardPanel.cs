@@ -12,6 +12,8 @@ internal sealed class WorkspaceCardPanel : Panel
 
     public WorkspaceCardPanel(string title, string eyebrow, Font titleFont, Font eyebrowFont, Control body)
     {
+        DoubleBuffered = true;
+        _highlight = new Motion(this, Invalidate);
         _title = title;
         _eyebrow = eyebrow;
         _titleFont = titleFont;
@@ -31,6 +33,9 @@ internal sealed class WorkspaceCardPanel : Panel
         Height = body.PreferredSize.Height + Padding.Vertical;
     }
 
+    private readonly Motion _highlight;
+    internal void Highlight(bool active) => _highlight.Move(active ? 1 : 0, 120);
+
     private int HeaderHeight() => TextRenderer.MeasureText(_eyebrow, _eyebrowFont).Height + 4
         + TextRenderer.MeasureText(_title, _titleFont).Height + 12;
 
@@ -45,6 +50,15 @@ internal sealed class WorkspaceCardPanel : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        if (Width <= 2 || Height <= 2) return;
+        var palette = ThemeManager.Current;
+        e.Graphics.Clear(palette.Background);
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var shape = UiPaint.Rounded(Rectangle.Inflate(ClientRectangle, -1, -1), LogicalToDeviceUnits(UiPaint.CardRadius));
+        using var fill = new SolidBrush(palette.Surface);
+        using var border = new Pen(UiPaint.Blend(palette.Surface, palette.Accent, _highlight.Value), 2);
+        e.Graphics.FillPath(fill, shape);
+        e.Graphics.DrawPath(border, shape);
         int y = LogicalToDeviceUnits(16);
         int width = Math.Max(1, ClientSize.Width - LogicalToDeviceUnits(32));
         int eyebrowHeight = TextRenderer.MeasureText(e.Graphics, _eyebrow, _eyebrowFont).Height;

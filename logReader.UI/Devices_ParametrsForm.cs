@@ -15,6 +15,11 @@ namespace logReader.UI
         private readonly List<string> _matchedDevices;
         private readonly SingleClickCheckTreeView _tree = new();
         private bool _updatingChecks;
+        private readonly Label _selection = new() { AutoEllipsis = true, Tag = "muted", Location = new Point(12,46),
+            Size = new Size(335, 42), Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
+        private readonly System.Windows.Forms.Timer _filterDelay = new() { Interval = 120 };
+        private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
+        private bool _filteredTree;
 
         public Devices_ParametrsForm(List<Device> devices,
             Dictionary<string, bool> deviceEnabled,
@@ -49,6 +54,9 @@ namespace logReader.UI
             scrollPanel.Controls.Add(_tree);
             textBoxSearch.PlaceholderText = "Поиск по ID устройства или имени параметра...";
 
+            _filterDelay.Tick += (_, _) => { _filterDelay.Stop(); BuildTree(textBoxSearch.Text.Trim()); };
+            Disposed += (_, _) => _filterDelay.Dispose();
+            panelButtons.Controls.Add(_selection);
             AddDialogButtons();
             RefreshLogDeviceLists("");
             BuildTree("");
@@ -79,6 +87,13 @@ namespace logReader.UI
 
         private void BuildTree(string query)
         {
+            if (!_filteredTree)
+            {
+                _expanded.Clear();
+                foreach (TreeNode node in _tree.Nodes)
+                    if (node.IsExpanded && node.Tag is Device device) _expanded.Add(device.ID);
+            }
+            _filteredTree = query.Length > 0;
             _updatingChecks = true;
             _tree.BeginUpdate();
             try
@@ -96,14 +111,22 @@ namespace logReader.UI
                     foreach (int i in paramIndexes)
                         deviceNode.Nodes.Add(new TreeNode(device.Headers[i]) { Tag = (device, i), Checked = _paramEnabled[device.ID][i] });
                     _tree.Nodes.Add(deviceNode);
-                    if (query.Length > 0) deviceNode.Expand();
+                    if (_filteredTree || _expanded.Contains(device.ID)) deviceNode.Expand();
                 }
             }
             finally
             {
                 _tree.EndUpdate();
                 _updatingChecks = false;
+                CountSelection();
             }
+        }
+
+        private void CountSelection()
+        {
+            int active = _devices.Where(d => _deviceEnabled[d.ID]).Sum(d => _paramEnabled[d.ID].Count(x => x));
+            _selection.Text = $"Выбрано параметров: {active:N0}" + Environment.NewLine
+                + (_filteredTree ? "Действия «все» включают скрытые строки" : $"Устройств: {_tree.Nodes.Count:N0}");
         }
 
         private string DeviceText(Device device)
@@ -126,10 +149,15 @@ namespace logReader.UI
                 if (e.Node.Parent != null)
                     e.Node.Parent.Text = DeviceText(param.Item1);
             }
+            CountSelection();
         }
 
         private void textBoxSearch_TextChanged(object? sender, EventArgs e)
-            => BuildTree(textBoxSearch.Text.Trim());
+        {
+            _filterDelay.Stop();
+            if (_devices.Count < 100) BuildTree(textBoxSearch.Text.Trim());
+            else _filterDelay.Start();
+        }
 
         private void textBoxSearchUnknown_TextChanged(object? sender, EventArgs e)
             => RefreshLogDeviceLists(textBoxSearchUnknown.Text.Trim());

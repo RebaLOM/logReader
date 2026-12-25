@@ -5,7 +5,16 @@ namespace logReader.UI
     {
         public static DialogResult Show(IWin32Window owner, string text, string caption,
             MessageBoxButtons buttons = MessageBoxButtons.OK, MessageBoxIcon icon = MessageBoxIcon.None)
+            => ShowCore(owner, text, caption, buttons, icon, false);
+
+        internal static DialogResult ConfirmDelete(IWin32Window owner, string text, string caption,
+            MessageBoxButtons buttons, MessageBoxIcon icon)
+            => ShowCore(owner, text, caption, buttons, icon, true);
+
+        private static DialogResult ShowCore(IWin32Window owner, string text, string caption,
+            MessageBoxButtons buttons, MessageBoxIcon icon, bool delete)
         {
+            text = text.ReplaceLineEndings(Environment.NewLine);
             using var messageFont = new Font("Segoe UI", 9F);
             using var iconBitmap = icon switch
             {
@@ -60,6 +69,7 @@ namespace logReader.UI
             };
             var choices = buttons switch
             {
+                MessageBoxButtons.YesNo when delete => new[] { ("&Удалить", DialogResult.Yes), ("Отмена", DialogResult.No) },
                 MessageBoxButtons.YesNo => new[] { ("&Да", DialogResult.Yes), ("&Нет", DialogResult.No) },
                 MessageBoxButtons.YesNoCancel => new[] { ("&Да", DialogResult.Yes), ("&Нет", DialogResult.No), ("Отмена", DialogResult.Cancel) },
                 MessageBoxButtons.OKCancel => new[] { ("OK", DialogResult.OK), ("Отмена", DialogResult.Cancel) },
@@ -73,10 +83,15 @@ namespace logReader.UI
                 var button = new Button
                 {
                     Text = title, DialogResult = result, AutoSize = true,
-                    MinimumSize = new Size(96, 32), Tag = i == 0 ? "primary" : ""
+                    MinimumSize = new Size(96, 32), Tag = delete ? (i == 0 ? "danger" : "safe") : i == 0 ? "primary" : ""
                 };
                 actions.Controls.Add(button);
-                if (i == 0) dialog.AcceptButton = button;
+                if (i == (delete ? 1 : 0)) dialog.AcceptButton = button;
+                if (delete && result == DialogResult.No)
+                {
+                    dialog.CancelButton = button;
+                    dialog.Shown += (_, _) => button.Focus();
+                }
                 if (result == DialogResult.Cancel || buttons == MessageBoxButtons.OK)
                     dialog.CancelButton = button;
             }

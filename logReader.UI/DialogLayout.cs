@@ -44,6 +44,12 @@ namespace logReader.UI
                 header.Controls.Add(description);
                 var tooltip = new ToolTip();
                 tooltip.SetToolTip(description, description.Text);
+                description.DoubleClick += (_, _) =>
+                {
+                    if (description.Text.Length == 0) return;
+                    try { Clipboard.SetText(description.Text); }
+                    catch (System.Runtime.InteropServices.ExternalException) { System.Media.SystemSounds.Beep.Play(); }
+                };
                 description.TextChanged += (_, _) => tooltip.SetToolTip(description, description.Text);
                 owner.Disposed += (_, _) => tooltip.Dispose();
             }
@@ -137,11 +143,21 @@ namespace logReader.UI
 
     internal sealed class ThemedTabControl : TabControl
     {
+        private readonly Motion _transition;
+        private Rectangle _previous;
+        private Rectangle _indicator;
         public ThemedTabControl()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             Padding = new Point(18, 8);
-            SelectedIndexChanged += (_, _) => Invalidate();
+            _transition = new Motion(this, Invalidate);
+            HandleCreated += (_, _) => _transition.Move(1, 0);
+            SelectedIndexChanged += (_, _) =>
+            {
+                _previous = _indicator;
+                _transition.Move(0, 0);
+                _transition.Move(1, _previous.IsEmpty || MouseButtons == MouseButtons.None ? 0 : 180);
+            };
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -157,10 +173,16 @@ namespace logReader.UI
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 if (active)
                 {
-                    using var pen = new Pen(ThemeManager.Current.Accent, 3);
-                    e.Graphics.DrawLine(pen, bounds.Left + 6, bounds.Bottom - 2, bounds.Right - 6, bounds.Bottom - 2);
+                    int Mix(int from, int to) => (int)(from + (to - from) * _transition.Value);
+                    _indicator = Rectangle.FromLTRB(Mix(_previous.Left, bounds.Left), bounds.Top,
+                        Mix(_previous.Right, bounds.Right), bounds.Bottom);
                     if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(bounds, -4, -4), ThemeManager.Current.Accent, ThemeManager.Current.Surface);
                 }
+            }
+            if (SelectedIndex >= 0 && !_indicator.IsEmpty)
+            {
+                using var line = new Pen(ThemeManager.Current.Accent, LogicalToDeviceUnits(3));
+                e.Graphics.DrawLine(line, _indicator.Left + 6, _indicator.Bottom - 2, _indicator.Right - 6, _indicator.Bottom - 2);
             }
         }
     }
