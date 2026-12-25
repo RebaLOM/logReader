@@ -34,10 +34,6 @@ namespace logReader.UI
         private readonly DisplaySettingsStore _displaySettingsStore;
         private DisplaySettings _displaySettings;
 
-        /// <summary>Высота нижней панели журнала (px); сохраняется при перетаскивании разделителя.</summary>
-        private int _logPanelHeight = 100;
-        private bool _layingOutContentSplit;
-
         private CancellationTokenSource? _operation;
         private bool _closeWhenIdle;
 
@@ -53,7 +49,6 @@ namespace logReader.UI
             ApplyAppearance();
             InitializeComponent();
             Activated += (_, _) => SyncWindowsTheme();
-            WireContentSplitLayout();
             UpdateDevicesCreateAddButtonState();
             UpdateCompositesCreateAddButtonState();
             UpdateFilterLabel();
@@ -1224,62 +1219,6 @@ namespace logReader.UI
             DtcTimeoutMs = _saveOptions.DtcTimeoutMs,
             DstConnect = _saveOptions.DstConnect,
         };
-
-        private void WireContentSplitLayout()
-        {
-            _logPanelHeight = Math.Max(
-                contentSplit.Panel2MinSize,
-                contentSplit.Height - contentSplit.SplitterDistance - contentSplit.SplitterWidth);
-
-            contentSplit.SplitterMoved += (_, _) =>
-            {
-                if (!_layingOutContentSplit)
-                    _logPanelHeight = contentSplit.Panel2.Height;
-            };
-            contentSplit.Resize += (_, _) => ApplyLogPanelBottomAnchor();
-            Resize += (_, _) => ApplyLogPanelBottomAnchor();
-            Shown += (_, _) => ApplyLogPanelBottomAnchor();
-        }
-
-        /// <summary>Держит журнал у нижнего края окна с сохранённой высотой.</summary>
-        private void ApplyLogPanelBottomAnchor()
-        {
-            if (_layingOutContentSplit || contentSplit.Height <= 0)
-                return;
-
-            int splitter = contentSplit.SplitterWidth;
-            int minLog = contentSplit.Panel2MinSize;
-            int minTop = contentSplit.Panel1MinSize;
-            int available = contentSplit.Height - splitter;
-
-            if (available <= minLog + minTop)
-                return;
-
-            int minWorkspace = Math.Min(available - minLog, LogicalToDeviceUnits(494));
-            int logHeight = Math.Clamp(_logPanelHeight, minLog, available - Math.Max(minTop, minWorkspace));
-            int topHeight = available - logHeight;
-
-            if (topHeight < minTop)
-            {
-                topHeight = minTop;
-                logHeight = Math.Max(minLog, available - topHeight);
-            }
-
-            if (contentSplit.SplitterDistance == topHeight)
-                return;
-
-            _layingOutContentSplit = true;
-            try
-            {
-                contentSplit.SplitterDistance = topHeight;
-            }
-            finally
-            {
-                _layingOutContentSplit = false;
-            }
-
-            // Keep the requested height when a smaller window temporarily constrains it.
-        }
     }
 
     // Значение, загруженное из файла; считается актуальным, пока не изменились путь, размер и время записи.

@@ -11,7 +11,13 @@ public partial class MainForm
     private int _posted;
     private Button _collapse = null!;
     private bool _collapsed;
-    private int _expandedHeight;
+    private TableLayoutPanel _journal = null!;
+    private readonly Panel _journalGrip = new()
+    {
+        Name = "journalGrip", Tag = "background", Dock = DockStyle.Bottom, Height = 5,
+        Margin = Padding.Empty, Cursor = Cursors.HSplit, TabStop = false
+    };
+    private int? _requestedJournalHeight;
 
     private void Log(string message)
     {
@@ -48,21 +54,65 @@ public partial class MainForm
         if (_collapsed) ToggleJournal();
     }
 
+    private void AttachJournalGrip()
+    {
+        // A plain background gap keeps mouse capture without SplitContainer's
+        // focus rectangle or reversible dotted drag line.
+        contentSplit.Controls.Add(_journalGrip);
+        contentSplit.Controls.Add(_journal);
+        int? anchor = null;
+        _journalGrip.MouseDown += (_, e) =>
+        {
+            if (_collapsed || e.Button != MouseButtons.Left) return;
+            anchor = e.Y;
+            _journalGrip.Capture = true;
+        };
+        _journalGrip.MouseMove += (_, e) =>
+        {
+            if (anchor is not int offset || !_journalGrip.Capture || _collapsed) return;
+            int height = _journal.Height + offset - e.Y;
+            if (height == _journal.Height) return;
+            _requestedJournalHeight = ClampJournalHeight(height);
+            UpdateJournalHeight();
+        };
+        _journalGrip.MouseUp += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left) _journalGrip.Capture = false;
+        };
+        _journalGrip.MouseCaptureChanged += (_, _) => { if (!_journalGrip.Capture) anchor = null; };
+        int lastHeight = -1;
+        contentSplit.Resize += (_, _) =>
+        {
+            if (lastHeight == contentSplit.ClientSize.Height) return;
+            lastHeight = contentSplit.ClientSize.Height;
+            UpdateJournalHeight();
+        };
+        Shown += (_, _) => UpdateJournalHeight();
+    }
+
+    private int ClampJournalHeight(int requested)
+    {
+        int min = LogicalToDeviceUnits(80);
+        int max = contentSplit.ClientSize.Height - _journalGrip.Height - LogicalToDeviceUnits(400);
+        return Math.Clamp(requested, min, Math.Max(min, max));
+    }
+
+    private void UpdateJournalHeight()
+    {
+        int available = contentSplit.ClientSize.Height - _journalGrip.Height;
+        int initial = Math.Min(LogicalToDeviceUnits(145), available - LogicalToDeviceUnits(494));
+        int height = _collapsed ? LogicalToDeviceUnits(46) : ClampJournalHeight(_requestedJournalHeight ?? initial);
+        if (_journal.Height != height) _journal.Height = height;
+    }
+
     private void ToggleJournal()
     {
         _collapsed = !_collapsed;
-        _layingOutContentSplit = true;
-        try
-        {
-            if (_collapsed) _expandedHeight = _logPanelHeight;
-            contentSplit.Panel2MinSize = LogicalToDeviceUnits(_collapsed ? 46 : 84);
-            _logPanelHeight = _collapsed ? contentSplit.Panel2MinSize : _expandedHeight;
-            textBoxLog.Visible = !_collapsed;
-            _collapse.Text = _collapsed ? "Развернуть" : "Свернуть";
-            contentSplit.IsSplitterFixed = _collapsed;
-        }
-        finally { _layingOutContentSplit = false; }
-        ApplyLogPanelBottomAnchor();
+        _journalGrip.Capture = false;
+        _journalGrip.Cursor = _collapsed ? Cursors.Default : Cursors.HSplit;
+        textBoxLog.Visible = !_collapsed;
+        _collapse.Text = _collapsed ? "Развернуть" : "Свернуть";
+        UpdateJournalHeight();
     }
 
     private void JournalTools(TableLayoutPanel journal, Label title)

@@ -33,6 +33,14 @@ internal sealed class WorkspaceCardPanel : Panel
         Height = body.PreferredSize.Height + Padding.Vertical;
     }
 
+    private Size _previousSize;
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UiPaint.InvalidateRoundedEdges(this, ref _previousSize);
+    }
+
     private readonly Motion _highlight;
     internal void Highlight(bool active) => _highlight.Move(active ? 1 : 0, 120);
 
@@ -41,7 +49,7 @@ internal sealed class WorkspaceCardPanel : Panel
 
     private void UpdateHeight()
     {
-        if (_sizing) return;
+        if (_sizing || Height == _body.Height + Padding.Vertical) return;
         _sizing = true;
         try { Height = _body.Height + Padding.Vertical; }
         finally { _sizing = false; }

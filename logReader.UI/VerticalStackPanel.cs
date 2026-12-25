@@ -27,7 +27,16 @@ internal sealed class VerticalStackPanel : Panel
         {
             if (IncludeChild != null && !IncludeChild(child)) continue;
             int available = Math.Max(1, width - Padding.Horizontal - child.Margin.Horizontal);
-            int height = child.AutoSize ? child.GetPreferredSize(new Size(available, 0)).Height : child.Height;
+            int height = child.Height;
+            if (child.AutoSize)
+            {
+                Size preferred = child.GetPreferredSize(new Size(available, 0));
+                height = preferred.Height;
+                // Keep short labels and button rows at their content width. Enlarging
+                // them on every drag step needlessly resizes and repaints their HWNDs.
+                if (child is FlowLayoutPanel or Label)
+                    available = Math.Min(available, Math.Max(1, preferred.Width));
+            }
             height = Math.Max(child.MinimumSize.Height, height);
             if (child.MaximumSize.Height > 0) height = Math.Min(child.MaximumSize.Height, height);
             top += child.Margin.Top;

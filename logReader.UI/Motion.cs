@@ -90,6 +90,27 @@ internal static class UiPaint
         return path;
     }
 
+    // Windows preserves existing pixels during expansion, including the old
+    // rounded corners. Invalidate those edges as well as the new ones.
+    internal static void InvalidateRoundedEdges(Control control, ref Size previous)
+    {
+        Size size = control.ClientSize;
+        int inset = control.LogicalToDeviceUnits(CardRadius) + 2;
+        if (previous.IsEmpty || (size.Width != previous.Width && size.Height != previous.Height))
+            control.Invalidate();
+        else if (size.Width != previous.Width)
+        {
+            int x = Math.Max(0, Math.Min(size.Width, previous.Width) - inset);
+            control.Invalidate(new Rectangle(x, 0, size.Width - x, size.Height));
+        }
+        else if (size.Height != previous.Height)
+        {
+            int y = Math.Max(0, Math.Min(size.Height, previous.Height) - inset);
+            control.Invalidate(new Rectangle(0, y, size.Width, size.Height - y));
+        }
+        previous = size;
+    }
+
     internal static void Surface(Control control)
     {
         control.Paint += (_, e) =>
@@ -102,7 +123,8 @@ internal static class UiPaint
             using var brush = new SolidBrush(ThemeManager.Current.Surface);
             g.FillPath(brush, path);
         };
-        control.Resize += (_, _) => control.Invalidate();
+        Size previous = control.ClientSize;
+        control.Resize += (_, _) => InvalidateRoundedEdges(control, ref previous);
     }
 
     internal static void FocusLine(TextBox field, Control panel)

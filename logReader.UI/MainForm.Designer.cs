@@ -82,19 +82,14 @@ namespace logReader.UI
                 BorderStyle = BorderStyle.None, Font = WorkspaceFont(9F, FontStyle.Regular, "Consolas"),
                 AccessibleName = "Журнал операций", WordWrap = true
             };
-            contentSplit = new SplitContainer
+            contentSplit = new Panel
             {
-                Name = "contentSplit", Dock = DockStyle.Fill, Orientation = Orientation.Horizontal,
-                Margin = Padding.Empty,
-                SplitterWidth = 5, Size = new Size(1010, 686), SplitterDistance = 536,
-                FixedPanel = FixedPanel.Panel2, TabStop = false
+                Name = "contentSplit", Dock = DockStyle.Fill, Margin = Padding.Empty, Tag = "background"
             };
-            contentSplit.Panel1MinSize = 400;
-            contentSplit.Panel2MinSize = 80;
             BuildWorkspace();
             ResumeLayout(true);
         }
-        private SplitContainer contentSplit = null!;
+        private Panel contentSplit = null!;
         private Label labelCANlog = null!;
         private Label labelDevices = null!;
         private Label labelComposites = null!;

@@ -153,7 +153,7 @@ public partial class MainForm
         _workspaceColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _workspaceColumns.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 306));
         _workspaceColumns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        contentSplit.Panel1.Controls.Add(_workspaceColumns);
+        contentSplit.Controls.Add(_workspaceColumns);
         var pages = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 18, 0), Tag = "background" };
         DeferWorkspaceLayout(pages);
         _sessionPage = BuildSessionPage();
@@ -346,6 +346,7 @@ public partial class MainForm
         source.Controls.Add(_sourceName); source.Controls.Add(_sourceInfo);
         source.Controls.Add(textBoxCanLog); source.Controls.Add(WorkspaceActions(buttonCANlog, buttonViewLog, buttonDtcDiagnostics));
         var hint = _dropHint = WorkspaceLabel("Перетащите файл или папку в поле источника.", tag: "muted");
+        source.IncludeChild = c => c != hint || !_compact;
         hint.Margin = new Padding(0, 8, 0, 0); source.Controls.Add(hint);
         _sourceCard = (WorkspaceCardPanel)WorkspaceCard("Источник данных", "01  /  ВХОДНЫЕ ДАННЫЕ", source);
         stack.Controls.Add(_sourceCard);
@@ -465,16 +466,18 @@ public partial class MainForm
 
     private void BuildWorkspaceJournal()
     {
-        var journal = new TableLayoutPanel
+        var journal = _journal = new TableLayoutPanel
         {
-            Name = "operationJournal", Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2,
+            Name = "operationJournal", Dock = DockStyle.Bottom, Height = 145, ColumnCount = 1, RowCount = 2,
             Padding = new Padding(14, 10, 14, 8), Margin = Padding.Empty, Tag = "surface"
         };
         DeferWorkspaceLayout(journal);
         UiPaint.Surface(journal);
         journal.RowStyles.Add(new RowStyle(SizeType.Absolute, 26)); journal.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var title = WorkspaceLabel("ЖУРНАЛ ОПЕРАЦИЙ", tag: "muted"); title.Font = WorkspaceFont(8F, FontStyle.Bold);
-        JournalTools(journal, title); journal.Controls.Add(textBoxLog, 0, 1); contentSplit.Panel2.Controls.Add(journal);
+        JournalTools(journal, title);
+        journal.Controls.Add(textBoxLog, 0, 1);
+        AttachJournalGrip();
     }
 
     private void SelectWorkspacePage(bool decoder)
@@ -664,18 +667,18 @@ public partial class MainForm
     private void ResizeWorkspaceInspector()
     {
         if (!_workspaceReady || IsDisposed) return;
-        _compact = _displaySettings.CompactLayout || ClientSize.Height < LogicalToDeviceUnits(820);
-        _railWidth.Width = LogicalToDeviceUnits(_compact || ClientSize.Width < LogicalToDeviceUnits(1150) ? 170 : 188);
-        _headerHeight.Height = LogicalToDeviceUnits(_compact ? 72 : 86);
+        bool compact = _displaySettings.CompactLayout || ClientSize.Height < LogicalToDeviceUnits(820);
+        _railWidth.Width = LogicalToDeviceUnits(compact || ClientSize.Width < LogicalToDeviceUnits(1150) ? 170 : 188);
+        _headerHeight.Height = LogicalToDeviceUnits(compact ? 72 : 86);
         _workspaceColumns.ColumnStyles[1].Width = LogicalToDeviceUnits(_workspaceColumns.Width < LogicalToDeviceUnits(850) ? 276 : 306);
+        // Width changes already trigger the native docking layout. Only a density
+        // change needs to measure the source stack again.
+        if (_compact == compact) return;
+        _compact = compact;
         _dropHint.Visible = !_compact;
         _sourceName.Height = LogicalToDeviceUnits(_compact ? 22 : 24);
         _workspaceSubtitle.Visible = _decoderPage.Visible && !_compact;
-        if (_dropHint.Parent is VerticalStackPanel stack)
-        {
-            stack.IncludeChild = c => c != _dropHint || !_compact;
-            stack.PerformLayout();
-        }
+        _dropHint.Parent?.PerformLayout();
     }
 
     private void WorkspaceKeyDown(object? sender, KeyEventArgs e)
