@@ -59,7 +59,7 @@ namespace logReader.UI
             MinimizeBox = false;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(540, 580);
+            ClientSize = new Size(SignalFields.Width, 576);
 
             Icon = Application.OpenForms.OfType<MainForm>().FirstOrDefault()?.Icon;
 
@@ -117,38 +117,16 @@ namespace logReader.UI
             _panelBin.Dock = DockStyle.Fill;
             _panelBin.Visible = false;
 
-            BuildPanelNum();
+            SignalFields.Build(_panelNum, _dlc, _txtName, _cmbRawType, _numByteIndex, _numStartBitInByte,
+                _numLength, _txtMinHex, _txtMaxHex, _txtOffset, _txtFactor, _txtUnit, _rbIntel, _rbMotorola);
             BuildPanelBin();
 
-            var host = new Panel { Dock = DockStyle.Top, Height = 220 };
+            var host = new Panel();
             host.Controls.Add(_panelBin);
             host.Controls.Add(_panelNum);
-
-            _payloadGrid.Mode = CanPayloadGridMode.Edit;
-            _payloadGrid.ShowLegend = false;
             _payloadGrid.Dlc = _dlc;
-            _payloadGrid.Dock = DockStyle.Top;
-            _payloadGrid.Margin = new Padding(8, 4, 8, 4);
-
-            var bottom = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Bottom,
-                FlowDirection = FlowDirection.RightToLeft,
-                Padding = new Padding(12),
-                Height = 50
-            };
-            _btnOk.Text = "OK";
-            _btnOk.Width = 90;
             _btnOk.Click += (_, _) => OnOk();
-            _btnCancel.Text = "Отмена";
-            _btnCancel.Width = 90;
-            _btnCancel.DialogResult = DialogResult.Cancel;
-            bottom.Controls.Add(_btnOk);
-            bottom.Controls.Add(_btnCancel);
-
-            Controls.Add(bottom);
-            Controls.Add(_payloadGrid);
-            Controls.Add(host);
+            SignalFields.Finish(this, _btnOk, _btnCancel, _payloadGrid, host);
             Controls.Add(topKind);
         }
 
@@ -232,81 +210,6 @@ namespace logReader.UI
             _syncingFromGrid = false;
         }
 
-        private void BuildPanelNum()
-        {
-            void Lbl(string t, int x, int y) => _panelNum.Controls.Add(new Label { Text = t, Location = new Point(x, y + 3), AutoSize = true });
-            void Add(Control c, int x, int y) { c.Location = new Point(x, y); _panelNum.Controls.Add(c); }
-
-            int y = 10;
-
-            Lbl("Имя:", 12, y);
-            _txtName.Size = new Size(440, 23);
-            Add(_txtName, 70, y);
-            y += 32;
-
-            Lbl("Тип:", 12, y);
-            _cmbRawType.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cmbRawType.Items.AddRange(new object[] { "int (знаковый)", "uint (беззнаковый)" });
-            _cmbRawType.Size = new Size(170, 23);
-            Add(_cmbRawType, 70, y);
-
-            Lbl("Байт:", 260, y);
-            _numByteIndex.Minimum = 0;
-            _numByteIndex.Maximum = _dlc - 1;
-            _numByteIndex.Size = new Size(55, 23);
-            Add(_numByteIndex, 340, y);
-
-            Lbl("Бит:", 405, y);
-            _numStartBitInByte.Minimum = 0;
-            _numStartBitInByte.Maximum = 7;
-            _numStartBitInByte.Size = new Size(50, 23);
-            Add(_numStartBitInByte, 470, y);
-            y += 32;
-
-            Lbl("Длина:", 12, y);
-            _numLength.Minimum = 1;
-            _numLength.Maximum = 64;
-            _numLength.Value = 8;
-            _numLength.Size = new Size(55, 23);
-            Add(_numLength, 70, y);
-            Lbl("бит", 130, y);
-
-            Lbl("Минимум:", 175, y);
-            _txtMinHex.ReadOnly = true;
-            _txtMinHex.Size = new Size(75, 23);
-            Add(_txtMinHex, 254, y);
-            Lbl("Максимум:", 345, y);
-            _txtMaxHex.ReadOnly = true;
-            _txtMaxHex.Size = new Size(75, 23);
-            Add(_txtMaxHex, 425, y);
-            y += 32;
-
-            Lbl("Сдвиг:", 12, y);
-            _txtOffset.Size = new Size(85, 23);
-            Add(_txtOffset, 70, y);
-
-            Lbl("Множитель:", 175, y);
-            _txtFactor.Size = new Size(85, 23);
-            Add(_txtFactor, 254, y);
-
-            Lbl("Ед.:", 345, y);
-            _txtUnit.Size = new Size(130, 23);
-            Add(_txtUnit, 390, y);
-            y += 38;
-
-            Lbl("Порядок байтов:", 12, y);
-            y += 22;
-            _rbIntel.Text = "Intel — little-endian";
-            _rbIntel.AutoSize = true;
-            _rbIntel.Location = new Point(12, y);
-            _panelNum.Controls.Add(_rbIntel);
-            y += 24;
-            _rbMotorola.Text = "Motorola — big-endian";
-            _rbMotorola.AutoSize = true;
-            _rbMotorola.Location = new Point(12, y);
-            _panelNum.Controls.Add(_rbMotorola);
-        }
-
         private void BuildPanelBin()
         {
             var t = new TableLayoutPanel
@@ -314,7 +217,7 @@ namespace logReader.UI
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 ColumnCount = 2,
-                Padding = new Padding(12)
+                Padding = new Padding(Design.Inset)
             };
             t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -417,8 +320,8 @@ namespace logReader.UI
                 string header = _txtBinName.Text.Trim();
                 if (string.IsNullOrWhiteSpace(header))
                 {
-                    ThemedMessageBox.Show(this, "Введите Name.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    _txtBinName.Focus();
+                    ThemedMessageBox.Show(this, "Введите имя сигнала.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    UiPaint.FocusIssue(_txtBinName);
                     return;
                 }
 
@@ -454,14 +357,14 @@ namespace logReader.UI
             string name = _txtName.Text.Trim();
             if (string.IsNullOrWhiteSpace(name))
             {
-                ThemedMessageBox.Show(this, "Введите Name.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _txtName.Focus();
+                ThemedMessageBox.Show(this, "Введите имя сигнала.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                UiPaint.FocusIssue(_txtName);
                 return;
             }
             if (name.Any(char.IsWhiteSpace))
             {
                 ThemedMessageBox.Show(this, "Имя не должно содержать пробелов.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _txtName.Focus();
+                UiPaint.FocusIssue(_txtName);
                 return;
             }
 
@@ -481,7 +384,7 @@ namespace logReader.UI
             if (!NumberParseHelper.TryParseOrDefault(_txtFactor.Text, 1.0, out double factor))
             {
                 ThemedMessageBox.Show(this, "Множитель: неверный формат.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _txtFactor.Focus();
+                UiPaint.FocusIssue(_txtFactor);
                 return;
             }
             if (factor == 0) factor = 1;
@@ -489,7 +392,7 @@ namespace logReader.UI
             if (!NumberParseHelper.TryParseOrDefault(_txtOffset.Text, 0.0, out double offset))
             {
                 ThemedMessageBox.Show(this, "Сдвиг: неверный формат.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _txtOffset.Focus();
+                UiPaint.FocusIssue(_txtOffset);
                 return;
             }
 

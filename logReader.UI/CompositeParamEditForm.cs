@@ -47,48 +47,56 @@ namespace logReader.UI
             var top = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
-                ColumnCount = 4,
+                ColumnCount = 5,
                 AutoSize = true,
                 Padding = new Padding(12, 12, 12, 6)
             };
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94));
-            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 124));
+            for (int i = 0; i < 2; i++)
+            {
+                top.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 86));
+                top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            }
+            void Section(string title, int row) => top.Controls.Add(new Label
+                { Text = title, AutoSize = true, Tag = "muted", Margin = new Padding(3, 8, 3, 3) }, 0, row);
+            Section("СВОЙСТВА", 0);
+            Section("ПЕРЕСЧЁТ", 1);
+            Section("ФОРМАТ", 2);
+            Section("ОГРАНИЧЕНИЯ", 3);
 
-            top.Controls.Add(new Label { Text = "Блок", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 0);
+            top.Controls.Add(new Label { Text = "Блок", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 1, 0);
             _txtBlock.Dock = DockStyle.Fill;
-            top.Controls.Add(_txtBlock, 1, 0);
+            top.Controls.Add(_txtBlock, 2, 0);
 
-            top.Controls.Add(new Label { Text = "Параметр", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 2, 0);
+            top.Controls.Add(new Label { Text = "Параметр", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 3, 0);
             _txtParam.Dock = DockStyle.Fill;
-            top.Controls.Add(_txtParam, 3, 0);
+            top.Controls.Add(_txtParam, 4, 0);
 
-            top.Controls.Add(new Label { Text = "Множитель", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 1);
+            top.Controls.Add(new Label { Text = "Множитель", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 1, 1);
             _txtScale.Dock = DockStyle.Fill;
-            top.Controls.Add(_txtScale, 1, 1);
+            top.Controls.Add(_txtScale, 2, 1);
 
-            top.Controls.Add(new Label { Text = "Смещение", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 2, 1);
+            top.Controls.Add(new Label { Text = "Смещение", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 3, 1);
             _txtOffset.Dock = DockStyle.Fill;
-            top.Controls.Add(_txtOffset, 3, 1);
+            top.Controls.Add(_txtOffset, 4, 1);
 
-            top.Controls.Add(new Label { Text = "Единица", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 2);
+            top.Controls.Add(new Label { Text = "Единица", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 1, 2);
             _txtUnit.Dock = DockStyle.Fill;
-            top.Controls.Add(_txtUnit, 1, 2);
+            top.Controls.Add(_txtUnit, 2, 2);
 
             _chkSigned.Text = "Знаковый (signed)";
             _chkSigned.AutoSize = true;
             _chkSigned.Anchor = AnchorStyles.Left;
             _chkSigned.Margin = new Padding(3, 6, 3, 3);
-            top.Controls.Add(_chkSigned, 3, 2);
+            top.Controls.Add(_chkSigned, 4, 2);
 
-            top.Controls.Add(new Label { Text = "Min", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 0, 3);
+            top.Controls.Add(new Label { Text = "Минимум", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 1, 3);
             _txtMin.Dock = DockStyle.Fill;
-            top.Controls.Add(_txtMin, 1, 3);
+            top.Controls.Add(_txtMin, 2, 3);
 
-            top.Controls.Add(new Label { Text = "Max", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 2, 3);
+            top.Controls.Add(new Label { Text = "Максимум", Anchor = AnchorStyles.Left, AutoSize = true, Margin = new Padding(3, 8, 3, 3) }, 3, 3);
             _txtMax.Dock = DockStyle.Fill;
-            top.Controls.Add(_txtMax, 3, 3);
+            top.Controls.Add(_txtMax, 4, 3);
 
             var info = new Label
             {
@@ -97,8 +105,8 @@ namespace logReader.UI
                 Height = 36,
                 Padding = new Padding(12, 4, 12, 0),
                 ForeColor = Color.DimGray,
-                Text = "Куски идут от старших бит к младшим (строка 1 = старшие). "
-                     + "Триггер = посылка, по приходу которой формируется значение."
+                Text = "Части идут от старших битов к младшим. Alt+↑/↓ меняет их порядок. "
+                     + "Триггер определяет, при получении какой посылки формируется значение."
             };
 
             _grid.Dock = DockStyle.Fill;
@@ -135,7 +143,7 @@ namespace logReader.UI
                     _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
 
-            var gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 6) };
+            var gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Design.Inset, 0, Design.Inset, 6) };
             gridHost.Controls.Add(_grid);
 
             var pieceBtns = new FlowLayoutPanel
@@ -145,33 +153,57 @@ namespace logReader.UI
                 Padding = new Padding(12, 0, 12, 0),
                 WrapContents = false
             };
-            var btnAddPiece = new Button { Text = "Добавить кусок", AutoSize = true };
+            var btnAddPiece = new Button { Text = "Добавить часть", AutoSize = true };
             btnAddPiece.Click += (_, _) => _grid.Rows.Add("", "0", "0", "8", false);
-            var btnDelPiece = new Button { Text = "Удалить кусок", AutoSize = true };
+            var btnDelPiece = new Button { Text = "Удалить часть", AutoSize = true };
             btnDelPiece.Click += (_, _) => { if (_grid.CurrentRow != null) _grid.Rows.Remove(_grid.CurrentRow); };
             var btnUp = new Button { Text = "Вверх", AutoSize = true };
             btnUp.Click += (_, _) => MoveRow(-1);
             var btnDown = new Button { Text = "Вниз", AutoSize = true };
             btnDown.Click += (_, _) => MoveRow(+1);
+            foreach (var action in new[] { btnAddPiece, btnDelPiece, btnUp, btnDown })
+                action.MinimumSize = new Size(0, Design.ToolbarHeight);
             pieceBtns.Controls.AddRange(new Control[] { btnAddPiece, btnDelPiece, btnUp, btnDown });
 
             var bottom = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
                 FlowDirection = FlowDirection.RightToLeft,
-                Padding = new Padding(12),
-                Height = 54,
+                Padding = new Padding(Design.Inset),
+                Height = Design.FooterHeight,
                 WrapContents = false
             };
             var btnOk = new Button { Text = "OK", Width = 100, DialogResult = DialogResult.None };
             btnOk.Click += BtnOk_Click;
             var btnCancel = new Button { Text = "Отмена", Width = 100, DialogResult = DialogResult.Cancel };
+            btnOk.Text = "Применить";
+            btnOk.Height = btnCancel.Height = Design.ActionHeight;
             bottom.Controls.Add(btnOk);
             bottom.Controls.Add(btnCancel);
 
             var sequence = new Label { Dock = DockStyle.Bottom, Height = 26, AutoEllipsis = true, Tag = "muted", Padding = new Padding(12, 0, 0, 0) };
+            var allocation = new Panel { Dock = DockStyle.Bottom, Height = 10, Name = "bitAllocation",
+                AccessibleName = "Распределение битов от старших к младшим" };
+            allocation.Paint += (_, e) =>
+            {
+                var parts = _grid.Rows.Cast<DataGridViewRow>().Where(row => !row.IsNewRow)
+                    .Select(row => int.TryParse(row.Cells[3].Value?.ToString(), out int bits) ? Math.Clamp(bits, 0, 64) : 0).ToArray();
+                var p = ThemeManager.Current;
+                int total = parts.Sum(), used = 0, x = 12;
+                if (total == 0) return;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    used += parts[i];
+                    int end = 12 + (int)((allocation.Width - 24) * (double)used / total);
+                    using var brush = new SolidBrush(_grid.CurrentCell?.RowIndex == i ? p.Accent : i % 2 == 0 ? p.Muted : p.Success);
+                    if (end > x) e.Graphics.FillRectangle(brush, x, 0, end - x - 1, allocation.Height);
+                    x = end;
+                }
+            };
+            _grid.CurrentCellChanged += (_, _) => allocation.Invalidate();
             void UpdateSequence()
             {
+                allocation.Invalidate();
                 sequence.Text = "Старшие → младшие    " + string.Join("  →  ", _grid.Rows.Cast<DataGridViewRow>()
                     .Where(row => !row.IsNewRow).Select(row => $"{row.Cells[0].Value} [{row.Cells[3].Value} бит]"));
             }
@@ -185,6 +217,7 @@ namespace logReader.UI
                 MoveRow(e.KeyCode == Keys.Up ? -1 : 1);
             };
             Controls.Add(gridHost);
+            Controls.Add(allocation);
             Controls.Add(sequence);
             Controls.Add(pieceBtns);
             Controls.Add(info);
@@ -250,20 +283,20 @@ namespace logReader.UI
             string param = _txtParam.Text.Trim();
             if (string.IsNullOrWhiteSpace(param))
             {
-                Warn("Укажите имя параметра.");
+                Warn("Укажите имя параметра."); UiPaint.FocusIssue(_txtParam);
                 return;
             }
 
             string block = _txtBlock.Text.Trim();
             if (string.IsNullOrWhiteSpace(block)) block = CompositeDefaults.BlockName;
 
-            if (!NumberParseHelper.TryParseOrDefault(_txtScale.Text, 1.0, out double scale)) { Warn("Некорректное значение Scale."); return; }
-            if (!NumberParseHelper.TryParseOrDefault(_txtOffset.Text, 0.0, out double offset)) { Warn("Некорректное значение Offset."); return; }
+            if (!NumberParseHelper.TryParseOrDefault(_txtScale.Text, 1.0, out double scale)) { Warn("Проверьте множитель."); UiPaint.FocusIssue(_txtScale); return; }
+            if (!NumberParseHelper.TryParseOrDefault(_txtOffset.Text, 0.0, out double offset)) { Warn("Проверьте смещение."); UiPaint.FocusIssue(_txtOffset); return; }
 
-            if (!TryParseOptional(_txtMin.Text, out double? min)) { Warn("Некорректное значение Min."); return; }
-            if (!TryParseOptional(_txtMax.Text, out double? max)) { Warn("Некорректное значение Max."); return; }
+            if (!TryParseOptional(_txtMin.Text, out double? min)) { Warn("Проверьте минимум."); UiPaint.FocusIssue(_txtMin); return; }
+            if (!TryParseOptional(_txtMax.Text, out double? max)) { Warn("Проверьте максимум."); UiPaint.FocusIssue(_txtMax); return; }
             if (min.HasValue && max.HasValue && min.Value > max.Value)
-            { Warn("Min не может быть больше Max."); return; }
+            { Warn("Минимум не может быть больше максимума."); UiPaint.FocusIssue(_txtMin); return; }
 
             var pieces = new List<CompositePiece>();
             string? triggerId = null;

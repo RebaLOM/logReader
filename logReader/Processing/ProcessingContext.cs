@@ -1,6 +1,12 @@
 namespace logReader.Processing
 {
-    public readonly record struct ProcessingProgress(string? Stage, double Fraction);
+    internal enum ProcessingLevel { Info, Warning, Error, Success }
+    internal readonly record struct BatchItem(int Index, int Count, string Name);
+
+    public readonly record struct ProcessingProgress(string? Stage, double Fraction)
+    {
+        internal BatchItem? Item { get; init; }
+    }
 
     // Журнал, прогресс и отмена для длительных операций; дочерний контекст отображает
     // прогресс своей части (например, одного файла пакета) в общий диапазон.
@@ -38,22 +44,39 @@ namespace logReader.Processing
 
         public CancellationToken CancellationToken { get; }
 
-        public void Log(string message) => _log?.Invoke(message);
+        internal Action<ProcessingLevel, string>? Journal { get; init; }
+        private BatchItem? Item { get; init; }
+
+        private void Report(ProcessingLevel level, string message)
+        {
+            if (Journal != null) Journal(level, message);
+            else _log?.Invoke(message);
+        }
+
+        public void Log(string message) => Report(ProcessingLevel.Info, message);
+        internal void Warn(string message) => Report(ProcessingLevel.Warning, message);
+        internal void Error(string message) => Report(ProcessingLevel.Error, message);
 
         public ProcessingResult Fail(string error)
         {
-            Log(error);
+            Error(error);
             return ProcessingResult.Fail(error);
         }
 
         public void ThrowIfCancellationRequested() => CancellationToken.ThrowIfCancellationRequested();
 
         public void ReportProgress(double fraction)
-            => _progress?.Report(new ProcessingProgress(_stage, _from + _span * Math.Clamp(fraction, 0, 1)));
+            => _progress?.Report(new ProcessingProgress(_stage, _from + _span * Math.Clamp(fraction, 0, 1)) { Item = Item });
 
         // Часть [from, from + span] текущего диапазона прогресса.
         public ProcessingContext Slice(double from, double span, string? stage = null)
-            => new(_log, _progress, _from + _span * from, _span * span, stage ?? _stage, CancellationToken);
+            => new(_log, _progress, _from + _span * from, _span * span, stage ?? _stage, CancellationToken)
+                { Journal = Journal, Item = Item };
+
+        // Aggregated TRC and CSV readers may have their own set of source files.
+        internal ProcessingContext FileSlice(int index, int count, string name, string stage)
+            => new(_log, _progress, _from + _span * ((double)index / count), _span * (1.0 / count),
+                stage, CancellationToken) { Journal = Journal, Item = new(index + 1, count, name) };
     }
 
     public sealed record ProcessingResult(bool Success, string? OutputPath, long RowsWritten, string? Error)

@@ -25,7 +25,7 @@ internal sealed class WorkspaceCardPanel : Panel
         AccessibleRole = AccessibleRole.Grouping;
         AccessibleName = title;
         AccessibleDescription = eyebrow;
-        Padding = new Padding(16, 16 + HeaderHeight(), 16, 16);
+        Padding = new Padding(Design.GroupGap, Design.GroupGap + HeaderHeight(), Design.GroupGap, Design.GroupGap);
         body.Dock = DockStyle.Top;
         body.Margin = Padding.Empty;
         Controls.Add(body);
@@ -63,7 +63,7 @@ internal sealed class WorkspaceCardPanel : Panel
         e.Graphics.Clear(palette.Background);
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         using var shape = UiPaint.Rounded(Rectangle.Inflate(ClientRectangle, -1, -1), LogicalToDeviceUnits(UiPaint.CardRadius));
-        using var fill = new SolidBrush(palette.Surface);
+        using var fill = new SolidBrush(UiPaint.Blend(palette.Surface, palette.AccentSoft, _highlight.Value * .42f));
         using var border = new Pen(UiPaint.Blend(palette.Surface, palette.Accent, _highlight.Value), 2);
         e.Graphics.FillPath(fill, shape);
         e.Graphics.DrawPath(border, shape);

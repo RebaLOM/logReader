@@ -85,6 +85,8 @@ namespace logReader.UI
                 _targetParamEnabled[kv.Key] = (bool[])kv.Value.Clone();
         }
 
+        private readonly Dictionary<Device, (TreeNode Root, TreeNode[] Children)> _deviceNodes = [];
+
         private void BuildTree(string query)
         {
             if (!_filteredTree)
@@ -107,11 +109,25 @@ namespace logReader.UI
                         .ToList();
                     if (!idMatches && paramIndexes.Count == 0) continue;
 
-                    var deviceNode = new TreeNode(DeviceText(device)) { Tag = device, Checked = _deviceEnabled[device.ID] };
+                    if (!_deviceNodes.TryGetValue(device, out var cached))
+                    {
+                        cached = (new TreeNode { Tag = device }, device.Headers.Select((h, i) =>
+                            new TreeNode(h) { Tag = (device, i) }).ToArray());
+                        _deviceNodes.Add(device, cached);
+                    }
+                    var deviceNode = cached.Root;
+                    deviceNode.Text = DeviceText(device);
+                    deviceNode.Checked = _deviceEnabled[device.ID];
+                    deviceNode.Nodes.Clear();
                     foreach (int i in paramIndexes)
-                        deviceNode.Nodes.Add(new TreeNode(device.Headers[i]) { Tag = (device, i), Checked = _paramEnabled[device.ID][i] });
+                    {
+                        var child = cached.Children[i];
+                        child.Checked = _paramEnabled[device.ID][i];
+                        deviceNode.Nodes.Add(child);
+                    }
                     _tree.Nodes.Add(deviceNode);
                     if (_filteredTree || _expanded.Contains(device.ID)) deviceNode.Expand();
+                    else deviceNode.Collapse();
                 }
             }
             finally

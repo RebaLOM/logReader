@@ -10,6 +10,10 @@ public partial class MainForm
     private Panel _decoderPage = null!;
     private Label _workspaceTitle = null!;
     private Label _workspaceSubtitle = null!;
+    private Label _batchItem = null!;
+    private Label _readyOverview = null!;
+    private bool _accentShown;
+    private Motion _resultAccent = null!;
     private Label _workspaceState = null!;
     private Label _sourceName = null!;
     private Label _sourceInfo = null!;
@@ -31,6 +35,7 @@ public partial class MainForm
     private Motion _navigation = null!;
     private WorkspaceCardPanel _sourceCard = null!;
     private Label _notice = null!;
+    private bool _noticeWarning;
     private Motion _noticeFade = null!;
     private System.Windows.Forms.Timer _noticeTimer = null!;
     private readonly System.Diagnostics.Stopwatch _elapsed = new();
@@ -82,8 +87,8 @@ public partial class MainForm
         var button = new Button
         {
             Text = text, Name = name, Tag = tag, AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(100, 34),
-            Padding = new Padding(12, 4, 12, 4), Margin = new Padding(0, 0, 8, 0),
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(100, Design.ActionHeight),
+            Padding = new Padding(12, 4, 12, 4), Margin = Design.ActionMargin,
             FlatStyle = FlatStyle.Flat, AccessibleName = text.Replace("…", ""), Cursor = Cursors.Hand
         };
         button.Click += action;
@@ -96,8 +101,8 @@ public partial class MainForm
     private Panel WorkspaceCard(string title, string eyebrow, Control body)
     {
         var panel = new WorkspaceCardPanel(title, eyebrow,
-            _cardTitleFont ??= WorkspaceFont(14F, FontStyle.Bold),
-            _eyebrowFont ??= WorkspaceFont(8F, FontStyle.Bold), body);
+            _cardTitleFont ??= WorkspaceFont(Design.CardTitle, FontStyle.Bold),
+            _eyebrowFont ??= WorkspaceFont(Design.CaptionSize, FontStyle.Bold), body);
         DeferWorkspaceLayout(panel);
         return panel;
     }
@@ -197,6 +202,11 @@ public partial class MainForm
         KeyDown += WorkspaceKeyDown;
         _workspaceReady = true;
         ThemeManager.Attach(this);
+        var sourceReveal = UiPaint.Reveal(_sourceName, 180);
+        var detailsReveal = UiPaint.Reveal(_sourceInfo, 180);
+        _sourceName.TextChanged += (_, _) => { if (_sourceExists) { sourceReveal(); detailsReveal(); } };
+        var showResult = UiPaint.Reveal(_operationHint, 200);
+        _operationHint.TextChanged += (_, _) => { if (_resultInfo != null) showResult(); };
         ThemeManager.ThemeChanged += WorkspaceThemeChanged;
         Shown += (_, _) => { ResizeWorkspaceInspector(); ProbePaths(); RefreshWorkspaceSummary(); };
         SelectWorkspacePage(false);
@@ -224,7 +234,7 @@ public partial class MainForm
         var brand = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Size = new Size(150, 74), Margin = Padding.Empty };
         var mark = new Label
         {
-            Text = "L", Size = new Size(34, 34), Location = new Point(0, 0),
+            Text = "L", Size = new Size(34, Design.ActionHeight), Location = new Point(0, 0),
             Font = WorkspaceFont(16F, FontStyle.Bold), TextAlign = ContentAlignment.MiddleCenter,
             Name = "brandMark", Tag = "brand"
         };
@@ -244,7 +254,7 @@ public partial class MainForm
             button.Margin = new Padding(6, 0, 0, 6);
             nav.Controls.Add(button);
         }
-        _navigation = new Motion(nav, nav.Invalidate);
+        _navigation = new Motion(nav, nav.Invalidate, MotionCurve.Spring);
         nav.Paint += (_, e) =>
         {
             int y = _navSession.Top + (int)((_navDecoder.Top - _navSession.Top) * _navigation.Value);
@@ -291,7 +301,7 @@ public partial class MainForm
         {
             var palette = ThemeManager.Current;
             _notice.BackColor = UiPaint.Blend(palette.Background, palette.AccentSoft, _noticeFade!.Value);
-            _notice.ForeColor = UiPaint.Blend(palette.Background, palette.Text, _noticeFade.Value);
+            _notice.ForeColor = UiPaint.Blend(palette.Background, _noticeWarning ? palette.Warning : palette.Text, _noticeFade.Value);
             if (_noticeFade.Value == 0) _notice.Visible = false;
         });
         _noticeTimer = new System.Windows.Forms.Timer(components!) { Interval = 3200 };
@@ -305,7 +315,7 @@ public partial class MainForm
         _workspaceTitle.Dock = DockStyle.Fill;
         header.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         header.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _workspaceTitle.Font = WorkspaceFont(21F, FontStyle.Bold);
+        _workspaceTitle.Font = WorkspaceFont(Design.PageTitle, FontStyle.Bold);
         _workspaceSubtitle = WorkspaceLabel("Устройства, сигналы и составные параметры.", tag: "muted");
         _workspaceSubtitle.Visible = false;
         _workspaceState = WorkspaceLabel("Новый сеанс", "workspaceState", "muted");
@@ -318,10 +328,12 @@ public partial class MainForm
         return header;
     }
 
-    private void NotifySession(string text)
+    private void NotifySession(string text, bool warning = false)
     {
         if (!_workspaceReady || !Visible || IsDisposed) return;
+        if (_notice.Visible && _noticeWarning && !warning) return;
         _noticeTimer.Stop();
+        _noticeWarning = warning;
         _notice.Text = text;
         _notice.Visible = true;
         _sourceFilesToolTip.SetToolTip(_notice, text);
@@ -337,8 +349,18 @@ public partial class MainForm
         stack.Tag = "background";
         var source = WorkspaceStack();
         _sourceName = WorkspaceLabel("Добавьте CAN-лог", "sourceName");
-        _sourceName.Font = WorkspaceFont(12F, FontStyle.Bold);
+        _sourceName.Font = WorkspaceFont(Design.ValueSize, FontStyle.Bold);
         _sourceName.AutoSize = false; _sourceName.AutoEllipsis = true; _sourceName.Dock = DockStyle.Top; _sourceName.Height = 24;
+        _sourceName.Paint += (_, e) =>
+        {
+            if (_sourceName.Padding.Left == 0) return;
+            int D(int n) => LogicalToDeviceUnits(n);
+            using var pen = new Pen(ThemeManager.Current.Muted, D(1));
+            int y = (_sourceName.Height - D(16)) / 2;
+            e.Graphics.DrawRectangle(pen, D(2), y, D(13), D(16));
+            e.Graphics.DrawLine(pen, D(5), y+D(8), D(12), y+D(8));
+            e.Graphics.DrawLine(pen, D(8), y+D(5), D(8), y+D(11));
+        };
         _sourceName.Margin = new Padding(0, 0, 0, 4);
         _sourceInfo = WorkspaceLabel("CSV · TRC · ASC · TXT CANfox / PCAN-View", "sourceInfo", "muted");
         _sourceInfo.Dock = DockStyle.Top; _sourceInfo.AutoSize = false; _sourceInfo.Height = 20;
@@ -373,7 +395,13 @@ public partial class MainForm
         var devices = WorkspaceStack();
         devices.Controls.Add(WorkspaceLabel("XLSX · DBC · DBF  /  файлы описания посылок", tag: "muted"));
         devices.Controls.Add(textBoxDevices); devices.Controls.Add(WorkspaceActions(buttonDevices, buttonDevicesCreateOrAdd));
-        devices.Controls.Add(WorkspaceActions(buttonDevicesParams));
+        _clearDescription = WorkspaceButton("Убрать описание", "clearDescription", (_, _) =>
+        {
+            textBoxDevices.Clear();
+            textBoxDevices.Focus();
+        });
+        _clearDescription.Enabled = false;
+        devices.Controls.Add(WorkspaceActions(buttonDevicesParams, _clearDescription));
         labelFilterStatus.Margin = new Padding(0, 12, 0, 0); devices.Controls.Add(labelFilterStatus);
         stack.Controls.Add(WorkspaceCard("Описание CAN-посылок", "01  /  УСТРОЙСТВА И СИГНАЛЫ", devices));
         var composites = WorkspaceStack();
@@ -392,16 +420,16 @@ public partial class MainForm
         var inspector = new Panel
         {
             Name = "exportInspector", Dock = DockStyle.Fill,
-            Tag = "surface", Padding = new Padding(16), Margin = Padding.Empty
+            Tag = "surface", Padding = new Padding(Design.GroupGap), Margin = Padding.Empty
         };
         DeferWorkspaceLayout(inspector);
         UiPaint.Surface(inspector);
         var stack = WorkspaceStack();
         var heading = WorkspaceLabel("Экспорт"); heading.Font = WorkspaceFont(16F, FontStyle.Bold);
-        var kicker = WorkspaceLabel("03  /  РЕЗУЛЬТАТ", tag: "muted"); kicker.Font = WorkspaceFont(8F, FontStyle.Bold);
+        var kicker = WorkspaceLabel("03  /  РЕЗУЛЬТАТ", tag: "muted"); kicker.Font = WorkspaceFont(Design.CaptionSize, FontStyle.Bold);
         stack.Controls.Add(kicker); stack.Controls.Add(heading);
         _exportFormat = WorkspaceLabel("CSV", "exportFormat");
-        _exportFormat.Font = WorkspaceFont(12F, FontStyle.Bold); _exportFormat.Margin = new Padding(0, 8, 0, 4);
+        _exportFormat.Font = WorkspaceFont(Design.ValueSize, FontStyle.Bold); _exportFormat.Margin = new Padding(0, 8, 0, 4);
         _exportMode = WorkspaceLabel("Отдельный файл для каждого лога", "exportMode", "muted");
         _exportMode.AutoSize = false; _exportMode.Dock = DockStyle.Top; _exportMode.Height = 22;
         stack.Controls.Add(_exportFormat); stack.Controls.Add(_exportMode);
@@ -410,7 +438,7 @@ public partial class MainForm
         stack.Controls.Add(WorkspaceActions(buttonSaveOptions));
         stack.Controls.Add(WorkspaceActions(buttonDisplaySettings));
         var readyTitle = WorkspaceLabel("ГОТОВНОСТЬ СЕАНСА", tag: "muted");
-        readyTitle.Font = WorkspaceFont(8F, FontStyle.Bold); readyTitle.Margin = new Padding(0, 16, 0, 10);
+        readyTitle.Font = WorkspaceFont(Design.CaptionSize, FontStyle.Bold); readyTitle.Margin = new Padding(0, 16, 0, 10);
         stack.Controls.Add(readyTitle);
         _readinessSource = AddReadiness(stack, "Источник логов");
         _readinessDecoder = AddReadiness(stack, "Описание посылок");
@@ -434,6 +462,27 @@ public partial class MainForm
             button.Dock = DockStyle.None;
             button.AutoSize = false;
         }
+        _readyOverview = WorkspaceLabel("", "readinessOverview", "muted");
+        _readyOverview.AutoSize = false;
+        _readyOverview.AutoEllipsis = true;
+        _readyOverview.TextAlign = ContentAlignment.MiddleCenter;
+        execution.Controls.Add(_readyOverview);
+        _batchItem = WorkspaceLabel("", "batchItem", "muted");
+        _batchItem.AccessibleName = "Позиция в пакете и имя файла";
+        _batchItem.AutoSize = false;
+        _batchItem.AutoEllipsis = true;
+        _batchItem.Visible = false;
+        execution.Controls.Add(_batchItem);
+        labelProgress.Font = new Font(Design.Mono, Design.ControlSize);
+        _resultAccent = new Motion(execution, execution.Invalidate, MotionCurve.Reveal);
+        execution.Paint += (_, e) =>
+        {
+            if (IsBusy || _resultAccent.Value == 0) return;
+            var p = ThemeManager.Current;
+            using var brush = new SolidBrush(_workspaceErrorSummary != null ? p.Danger : p.Success);
+            e.Graphics.FillRectangle(brush, 0, LogicalToDeviceUnits(55),
+                execution.Width * _resultAccent.Value, LogicalToDeviceUnits(3));
+        };
         progressBarProcess.Dock = labelProgress.Dock = DockStyle.None;
         execution.Controls.AddRange([buttonProcess, buttonCancel, buttonOpenOutput, progressBarProcess, labelProgress, _operationHint]);
         execution.Resize += (_, _) => LayoutExecution(execution);
@@ -474,7 +523,7 @@ public partial class MainForm
         DeferWorkspaceLayout(journal);
         UiPaint.Surface(journal);
         journal.RowStyles.Add(new RowStyle(SizeType.Absolute, 26)); journal.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var title = WorkspaceLabel("ЖУРНАЛ ОПЕРАЦИЙ", tag: "muted"); title.Font = WorkspaceFont(8F, FontStyle.Bold);
+        var title = WorkspaceLabel("ЖУРНАЛ ОПЕРАЦИЙ", tag: "muted"); title.Font = WorkspaceFont(Design.CaptionSize, FontStyle.Bold);
         JournalTools(journal, title);
         journal.Controls.Add(textBoxLog, 0, 1);
         AttachJournalGrip();
@@ -504,36 +553,67 @@ public partial class MainForm
         var input = textBoxCanLog.Text.Trim();
         bool hasSelection = _selectedLogFiles.Length != 0;
         bool isFolder = !hasSelection && _folder;
-        bool hasSource = _sourceExists;
-        bool hasDecoder = _cachedDevices is { Count: > 0 };
+        bool hasSource = _sourceExists && _sourceIssue == null;
+        bool hasDecoder = _cachedDevices is { Count: > 0 } && !_descriptionChanged
+            && !_readingComposites && _compositeIssue == null;
+        string? decodeIssue = _descriptionError ?? _compositeIssue;
+        bool missing = !_probing && !hasSource && input.Length > 0;
         bool hasOutput = !_probing && _outputIssue == null && !string.IsNullOrWhiteSpace(textBoxOutput.Text);
+        _sourceName.Padding = !hasSelection && input.Length == 0 ? new Padding(LogicalToDeviceUnits(22), 0, 0, 0) : Padding.Empty;
         _sourceName.Text = hasSelection ? SelectedFilesText + "  ·  двойной щелчок для выбора"
-            : hasSource ? Path.GetFileName(input.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) : _probing ? "Проверка источника…" : input.Length > 0 ? "Источник не найден" : "Добавьте CAN-лог";
-        _sourceInfo.Text = hasSelection ? "Пакетная обработка выбранных логов"
-            : isFolder ? "Пакетная обработка папки · CSV / TRC / ASC / TXT"
+            : hasSource ? Path.GetFileName(input.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) : _probing ? "Проверка источника…" : input.Length > 0 ? _sourceIssue ?? "Источник не найден" : "Добавьте CAN-лог";
+        _sourceInfo.Text = hasSelection ? _selectionFormats
+            : isFolder ? "Папка · " + _selectionFormats
             : hasSource ? $"{Path.GetExtension(input).TrimStart('.').ToUpperInvariant()}  /  один файл" : "CSV · TRC · ASC · TXT CANfox / PCAN-View";
         _sourceInfo.Text += _sourceSize;
+        _sourceFilesToolTip.SetToolTip(_sourceInfo, _sourceInfo.Text);
         _sourceFilesToolTip.SetToolTip(_sourceName, hasSelection ? "Дважды щёлкните по полю источника или нажмите Alt+↓" : input);
         _sourceFilesToolTip.SetToolTip(textBoxOutput, textBoxOutput.Text);
         _sourceInfo.AutoEllipsis = true;
-        _decoderName.Text = hasDecoder ? Path.GetFileName(textBoxDevices.Text) : "Описание посылок не выбрано";
-        _decoderInfo.Text = hasDecoder ? labelFilterStatus.Text + (string.IsNullOrWhiteSpace(textBoxComposites.Text) ? "" : "\nУказан путь составных параметров") : "Подключите XLSX, DBC или DBF в разделе декодирования.";
+        _sourceName.ForeColor = missing ? palette.Danger : palette.Text;
+        _decoderName.Text = _cachedDevices != null ? Path.GetFileName(textBoxDevices.Text) : "Описание посылок не выбрано";
+        _decoderInfo.Text = _cachedDevices != null ? labelFilterStatus.Text
+            + (string.IsNullOrWhiteSpace(textBoxComposites.Text) ? "" : _readingComposites
+                ? "\nЧтение составных параметров…" : $"\nСоставных параметров: {_compositeCount}")
+            : "Подключите XLSX, DBC или DBF в разделе декодирования.";
+        if (_descriptionChanged) _decoderInfo.Text = "Файл изменён на диске. При запуске он будет перечитан.";
+        if (decodeIssue != null) _decoderInfo.Text = decodeIssue;
+        _decoderInfo.ForeColor = decodeIssue != null ? palette.Danger : _descriptionChanged ? palette.Warning : palette.Muted;
         if (_loadingDescription) _decoderName.Text = "Загрузка описания…";
         _sourceFilesToolTip.SetToolTip(_decoderName, textBoxDevices.Text);
         _exportFormat.Text = _saveOptions.OutputFormat switch
         {
             OutputFormat.Xlsx => "Excel / XLSX", OutputFormat.Csv => "Табличные данные / CSV", _ => "DST Connect / CSV"
         };
-        _exportMode.Text = isFolder || hasSelection ? _saveOptions.BatchMode switch
+        _exportMode.Text = (isFolder || hasSelection) && _saveOptions.OutputFormat == OutputFormat.CsvDstConnect
+            ? "TRC: отдельный файл для каждого лога"
+            : isFolder || hasSelection ? _saveOptions.BatchMode switch
         {
             BatchOutputMode.MergeToSingleFile => "Объединение логов в один файл",
             BatchOutputMode.SplitTrcByDate => "TRC: отдельные результаты по датам",
             _ => "Отдельный файл для каждого лога"
         } : "Один лог → один результат";
-        SetReadiness(_readinessSource, hasSource, "Источник логов", palette.Success, palette.Muted);
-        SetReadiness(_readinessDecoder, hasDecoder, "Описание посылок", palette.Success, palette.Muted);
-        SetReadiness(_readinessOutput, hasOutput, _probing ? "Проверка пути…" : _outputIssue ?? "Путь результата",
-            palette.Success, _outputIssue != null ? palette.Danger : palette.Muted);
+        SetReadiness(_readinessSource, hasSource, "Источник логов", !hasSource && _probing && input.Length > 0,
+            missing ? _sourceIssue ?? "Источник не найден" : null);
+        SetReadiness(_readinessDecoder, hasDecoder, _descriptionChanged ? "Описание изменено" : "Описание посылок",
+            _loadingDescription || _readingComposites, decodeIssue, _descriptionChanged);
+        SetReadiness(_readinessOutput, hasOutput, "Путь результата", _probing, _outputIssue);
+        _readyOverview.Visible = !IsBusy && !buttonOpenOutput.Visible;
+        _readyOverview.Text = string.Join("    ", new[] { (_readinessSource, "Лог"), (_readinessDecoder, "Описание"), (_readinessOutput, "Вывод") }
+            .Select(pair => pair.Item1.Text[0] + " " + pair.Item2));
+        _sourceFilesToolTip.SetToolTip(_readyOverview, string.Join(Environment.NewLine,
+            _readinessSource.Text, _readinessDecoder.Text, _readinessOutput.Text));
+        _readyOverview.ForeColor = hasSource && hasDecoder && hasOutput ? palette.Success : palette.Muted;
+        bool result = !IsBusy && (buttonOpenOutput.Visible || _workspaceErrorSummary != null);
+        if (_accentShown != result)
+        {
+            _accentShown = result;
+            _resultAccent.Move(result ? 1 : 0, result ? 200 : 0);
+        }
+        UiPaint.SetIssue(textBoxCanLog, missing);
+        UiPaint.SetIssue(textBoxDevices, _descriptionError != null);
+        UiPaint.SetIssue(textBoxComposites, _compositeIssue != null);
+        UiPaint.SetIssue(textBoxOutput, _outputIssue != null);
         _sourceFilesToolTip.SetToolTip(_readinessOutput, _outputIssue ?? textBoxOutput.Text);
         if (!IsBusy && !buttonOpenOutput.Visible)
         {
@@ -548,7 +628,7 @@ public partial class MainForm
         }
         else if (!IsBusy)
         {
-            _workspaceState.Text = buttonOpenOutput.Visible ? "●  Результат готов" : hasSource && hasDecoder && hasOutput ? "●  Готов к обработке" : "○  Настройка сеанса";
+            _workspaceState.Text = buttonOpenOutput.Visible ? "●  Результат готов" : hasSource && hasDecoder && hasOutput && !_probing ? "●  Готов к обработке" : "○  Настройка сеанса";
             _workspaceState.ForeColor = buttonOpenOutput.Visible ? palette.Success : palette.Muted;
         }
         labelFilterStatus.ForeColor = palette.Muted;
@@ -557,23 +637,26 @@ public partial class MainForm
         if (brand != null) { brand.BackColor = palette.Accent; brand.ForeColor = palette.AccentText; }
     }
 
-    private static void SetReadiness(Label label, bool ready, string text, Color success, Color muted)
+    private static void SetReadiness(Label label, bool ready, string text, bool checking, string? error, bool warning = false)
     {
-        label.Text = (ready ? "✓  " : "○  ") + text; label.ForeColor = ready ? success : muted;
+        var p = ThemeManager.Current;
+        label.Text = error != null ? "×  " + error : checking ? "◌  Проверка…" : warning ? "△  " + text
+            : (ready ? "✓  " : "○  ") + text;
+        label.ForeColor = error != null ? p.Danger : warning ? p.Warning : ready && !checking ? p.Success : p.Muted;
+        label.AccessibleName = text + (error != null ? " — " + error : checking ? " — проверка" : ready ? " — готово" : "");
     }
 
-    private void UpdateWorkspaceStatusFromLog(string message)
+    private void UpdateWorkspaceStatusFromLog(JournalEntry entry)
     {
         if (!_workspaceReady) return;
-        if (IsWorkspaceError(message))
+        string message = entry.Text;
+        if (entry.Kind == ProcessingLevel.Error)
         {
             _workspaceErrorSummary = SummarizeWorkspaceError(message);
             _workspaceErrorInputs = WorkspaceInputs();
             RefreshWorkspaceSummary();
         }
-        else if (message.Contains("успешно", StringComparison.OrdinalIgnoreCase)
-            || message.StartsWith("Готово:", StringComparison.OrdinalIgnoreCase)
-                && !HasWorkspaceBatchFailures(message))
+        else if (entry.Kind == ProcessingLevel.Success)
         {
             ClearWorkspaceError();
             RefreshWorkspaceSummary();
@@ -627,7 +710,16 @@ public partial class MainForm
 
     private void UpdateWorkspaceBusy(bool busy)
     {
-        if (busy) { ClearWorkspaceError(); _resultInfo = null; _noticeFade.Move(0, 0); }
+        if (busy)
+        {
+            CancelPathCheck();
+            _probing = false;
+            _accentShown = false;
+            _resultAccent.Move(0, 0);
+            ClearWorkspaceError();
+            _resultInfo = null;
+            _noticeFade.Move(0, 0);
+        }
         foreach (Control control in new Control[]
         {
             textBoxCanLog, textBoxDevices, textBoxComposites, textBoxOutput,
@@ -635,10 +727,11 @@ public partial class MainForm
             buttonDevicesParams, buttonComposites, buttonCompositesCreateOrAdd,
             buttonOutput, buttonSaveOptions, buttonDisplaySettings, buttonProcess, buttonOpenOutput, buttonTrcToAsc
         }) control.Enabled = !busy;
+        _clearDescription.Enabled = !busy && textBoxDevices.TextLength != 0;
         _workspaceState.Text = busy ? "●  Выполняется операция" : "○  Настройка сеанса";
         _workspaceState.ForeColor = busy ? ThemeManager.Current.Text : ThemeManager.Current.Muted;
         UpdateExecution(busy);
-        if (!busy) RefreshWorkspaceSummary();
+        if (!busy) { ProbePaths(); RefreshWorkspaceSummary(); }
     }
 
     private void LayoutExecution(Panel panel)
@@ -648,15 +741,18 @@ public partial class MainForm
         buttonProcess.SetBounds(0, D(10), w, D(44));
         buttonOpenOutput.SetBounds(0, D(60), w, D(34));
         _operationHint.SetBounds(0, buttonOpenOutput.Visible ? D(95) : D(62), w, D(22));
-        labelProgress.SetBounds(0, D(6), w, D(40));
-        progressBarProcess.SetBounds(0, D(50), w, D(8));
-        buttonCancel.SetBounds(0, D(68), w, D(40));
+        _readyOverview.SetBounds(0, D(88), w, D(22));
+        labelProgress.SetBounds(0, D(2), w, D(34));
+        _batchItem.SetBounds(0, D(36), w, D(19));
+        progressBarProcess.SetBounds(0, D(58), w, D(8));
+        buttonCancel.SetBounds(0, D(72), w, D(40));
     }
 
     private void UpdateExecution(bool? running = null)
     {
         bool busy = running ?? IsBusy;
         buttonProcess.Visible = !busy;
+        _readyOverview.Visible = !busy && !buttonOpenOutput.Visible;
         _operationHint.Visible = !busy;
         if (buttonOpenOutput.Visible)
             _operationHint.Text = _resultInfo ?? "Результат готов";
@@ -699,6 +795,8 @@ public partial class MainForm
         bool valid = !IsBusy && e.Data?.GetData(DataFormats.FileDrop) is string[] paths && CanDrop(paths);
         e.Effect = valid ? DragDropEffects.Copy : DragDropEffects.None;
         _sourceCard.Highlight(valid);
+        if (!valid && !IsBusy && e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
+            NotifySession("Нужны CSV, TRC, ASC, TXT или одна папка", true);
     }
 
     private void SourceDragDrop(object? sender, DragEventArgs e)
@@ -714,7 +812,7 @@ public partial class MainForm
             string[] extensions = [".csv", ".trc", ".asc", ".txt"];
             if (paths.Any(path => !File.Exists(path) || !extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)))
             {
-                Log("Ошибка: перетащите файлы CSV, TRC, ASC, TXT CANfox или одну папку логов.");
+                Report(ProcessingLevel.Error, "Ошибка: перетащите файлы CSV, TRC, ASC, TXT CANfox или одну папку логов.");
                 return;
             }
             SetLogFiles(paths);
@@ -724,8 +822,12 @@ public partial class MainForm
 
     private void ReleaseWorkspace()
     {
-        _probeVersion++;
+        CancelPathCheck();
         _descriptionVersion++;
+        _compositeVersion++;
+        _descriptionCancellation?.Cancel();
+        _descriptionCancellation?.Dispose();
+        _descriptionCancellation = null;
         ThemeManager.ThemeChanged -= WorkspaceThemeChanged;
         foreach (var font in _workspaceFonts) font.Dispose();
         _workspaceFonts.Clear();

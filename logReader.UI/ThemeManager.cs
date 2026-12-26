@@ -10,6 +10,14 @@ namespace logReader.UI
         Color Background, Color Surface, Color SurfaceAlt, Color Border,
         Color Text, Color Muted, Color Accent, Color AccentText, Color Danger, Color Success)
     {
+        public Color Warning => ThemeManager.Mode == ThemeMode.Dark ? Color.FromArgb(255, 207, 110) : Color.FromArgb(134, 78, 4);
+        public Color Hover => UiPaint.Blend(SurfaceAlt, Accent, .10f);
+        public Color Pressed => UiPaint.Blend(Hover, Color.Black, .15f);
+        public Color Focus => ThemeManager.Mode == ThemeMode.Dark ? Accent : Color.FromArgb(126, 87, 0);
+        public Color Disabled => Muted;
+        public Color Selection => AccentSoft;
+        public Color Invalid => Danger;
+        public Color ActiveTab => Accent;
         public Color AccentSoft => ThemeManager.Mode == ThemeMode.Dark
             ? Color.FromArgb(69, 60, 30) : Color.FromArgb(255, 245, 203);
     }
@@ -213,7 +221,7 @@ namespace logReader.UI
                 case TextBox text:
                     text.BackColor = text.ReadOnly ? p.SurfaceAlt : p.Surface;
                     text.BorderStyle = BorderStyle.FixedSingle;
-                    if (!state.Hooked && !text.Multiline && !text.ReadOnly && text.Parent is VerticalStackPanel)
+                    if (!state.Hooked && !text.Multiline && !text.ReadOnly && text.Parent != null)
                     {
                         state.Hooked = true;
                         UiPaint.FocusLine(text, text.Parent);
@@ -223,6 +231,7 @@ namespace logReader.UI
                     rich.BorderStyle = BorderStyle.None;
                     break;
                 case ComboBox combo:
+                    if (!state.Hooked && combo.Parent != null) UiPaint.FocusLine(combo, combo.Parent);
                     combo.FlatStyle = Mode == ThemeMode.Light ? FlatStyle.Standard : FlatStyle.Flat;
                     combo.BackColor = Mode == ThemeMode.Light ? p.SurfaceAlt : p.Surface;
                     if (combo.DropDownStyle == ComboBoxStyle.DropDownList)
@@ -234,7 +243,10 @@ namespace logReader.UI
                 case CheckBox check:
                     check.FlatStyle = FlatStyle.Flat;
                     if (check.Tag == null && check.Parent != null) check.BackColor = check.Parent.BackColor;
-                    if (!state.Hooked) { state.Hooked = true; UiPaint.AttachCheck(check); }
+                    if (!state.Hooked && check is not PreferenceSwitch) { state.Hooked = true; UiPaint.AttachCheck(check); }
+                    break;
+                case RadioButton radio when radio.Parent is OutputFormatPicker:
+                    OutputFormatPicker.Style(radio);
                     break;
                 case RadioButton radio:
                     radio.FlatStyle = FlatStyle.Flat;
@@ -322,7 +334,7 @@ namespace logReader.UI
             grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = p.Text;
             grid.DefaultCellStyle.BackColor = p.Surface;
             grid.DefaultCellStyle.ForeColor = p.Text;
-            grid.DefaultCellStyle.SelectionBackColor = p.AccentSoft;
+            grid.DefaultCellStyle.SelectionBackColor = p.Selection;
             grid.DefaultCellStyle.SelectionForeColor = p.Text;
             grid.AlternatingRowsDefaultCellStyle.BackColor = p.Background;
             grid.AlternatingRowsDefaultCellStyle.ForeColor = p.Text;
@@ -424,7 +436,7 @@ namespace logReader.UI
                     Current.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 if (selected)
                 {
-                    using var pen = new Pen(Current.Accent, 3);
+                    using var pen = new Pen(Current.ActiveTab, 3);
                     e.Graphics.DrawLine(pen, e.Bounds.Left, e.Bounds.Bottom - 2, e.Bounds.Right, e.Bounds.Bottom - 2);
                 }
             };

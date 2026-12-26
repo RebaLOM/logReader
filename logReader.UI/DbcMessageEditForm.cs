@@ -133,7 +133,7 @@ namespace logReader.UI
             {
                 Dock = DockStyle.Top,
                 AutoSize = true,
-                Padding = new Padding(12, 0, 12, 6),
+                Padding = new Padding(Design.Inset, 0, Design.Inset, 6),
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false
             };
@@ -156,7 +156,7 @@ namespace logReader.UI
             {
                 Dock = DockStyle.Top,
                 AutoSize = true,
-                Padding = new Padding(12, 0, 12, 6),
+                Padding = new Padding(Design.Inset, 0, Design.Inset, 6),
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false
             };
@@ -169,7 +169,7 @@ namespace logReader.UI
             _btnDelete.Text = "Удалить";
             _btnDelete.AutoSize = true;
             _btnDelete.Click += (_, _) => DeleteSignal();
-            signalButtons.Controls.AddRange(new Control[] { _btnAdd, _btnEdit, _btnDelete });
+            MessageEditFormHelpers.ConfigureSignalActions(signalButtons, _btnAdd, _btnEdit, _btnDelete);
 
             var filterPanel = BuildSignalFilterPanel();
 
@@ -210,12 +210,13 @@ namespace logReader.UI
             {
                 Dock = DockStyle.Bottom,
                 FlowDirection = FlowDirection.RightToLeft,
-                Padding = new Padding(12),
-                Height = 54,
+                Padding = new Padding(Design.Inset),
+                Height = Design.FooterHeight,
                 WrapContents = false
             };
             _btnSave.Text = "Сохранить изменения";
             _btnSave.AutoSize = true;
+            _btnSave.MinimumSize = new Size(168, Design.ActionHeight);
             _btnSave.Click += (_, _) => SaveChanges();
             bottom.Controls.Add(_btnSave);
 
@@ -547,13 +548,13 @@ namespace logReader.UI
             if (string.IsNullOrWhiteSpace(name))
             {
                 ThemedMessageBox.Show(this, "Введите имя посылки.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _txtName.Focus();
+                UiPaint.FocusIssue(_txtName);
                 return false;
             }
             if (name.Any(char.IsWhiteSpace))
             {
                 ThemedMessageBox.Show(this, "Имя посылки не должно содержать пробелов.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _txtName.Focus();
+                UiPaint.FocusIssue(_txtName);
                 return false;
             }
             if (!DbcLineParser.IsValidSymbolName(name))
@@ -561,7 +562,7 @@ namespace logReader.UI
                 ThemedMessageBox.Show(this,
                     "Недопустимое имя посылки. " + DbcLineParser.SymbolNameRulesHint,
                     "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _txtName.Focus();
+                UiPaint.FocusIssue(_txtName);
                 return false;
             }
 
@@ -569,7 +570,7 @@ namespace logReader.UI
             if (!MessageEditFormHelpers.TryParseHexId(_txtId.Text, isExtended, out uint id, out string idError))
             {
                 ThemedMessageBox.Show(this, idError, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                _txtId.Focus();
+                UiPaint.FocusIssue(_txtId);
                 return false;
             }
 

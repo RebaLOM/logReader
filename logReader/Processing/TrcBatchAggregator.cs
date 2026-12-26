@@ -25,12 +25,12 @@ namespace logReader.Processing
 
             bool isCanfox = inputs[0].IsCanfox;
             foreach (var skipped in inputs.Where(i => i.IsCanfox != isCanfox))
-                context.Log($"Пропуск: несовместимый тип .trc — {Path.GetFileName(skipped.Path)}");
+                context.Warn($"Пропуск: несовместимый тип .trc — {Path.GetFileName(skipped.Path)}");
             inputs = inputs.Where(i => i.IsCanfox == isCanfox).ToList();
 
             bool absolute = isCanfox || inputs.All(i => i.StartTime.HasValue);
             if (!isCanfox && !absolute)
-                context.Log("Предупреждение: не во всех .trc есть Start time — файлы объединены последовательно, время в мс от начала первого файла.");
+                context.Warn("Предупреждение: не во всех .trc есть Start time — файлы объединены последовательно, время в мс от начала первого файла.");
             if (!isCanfox && absolute)
                 inputs = inputs.OrderBy(i => i.StartTime).ToList();
 
@@ -47,7 +47,7 @@ namespace logReader.Processing
             for (int f = 0; f < inputs.Count; f++)
             {
                 var input = inputs[f];
-                var fileContext = context.Slice((double)f / inputs.Count, 1.0 / inputs.Count, Path.GetFileName(input.Path));
+                var fileContext = context.FileSlice(f, inputs.Count, Path.GetFileName(input.Path), "Объединение TRC");
                 double lastTimeMs = 0;
 
                 try
@@ -98,7 +98,7 @@ namespace logReader.Processing
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    context.Log($"Пропуск: ошибка чтения ({Path.GetFileName(input.Path)}): {ex.Message}");
+                    context.Warn($"Пропуск: ошибка чтения ({Path.GetFileName(input.Path)}): {ex.Message}");
                 }
             }
 
@@ -116,7 +116,7 @@ namespace logReader.Processing
             {
                 if (!File.Exists(path))
                 {
-                    context.Log($"Пропуск: файл не найден: {path}");
+                    context.Warn($"Пропуск: файл не найден: {path}");
                     continue;
                 }
 
@@ -129,7 +129,7 @@ namespace logReader.Processing
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    context.Log($"Пропуск: ошибка чтения ({Path.GetFileName(path)}): {ex.Message}");
+                    context.Warn($"Пропуск: ошибка чтения ({Path.GetFileName(path)}): {ex.Message}");
                 }
             }
             return inputs;
@@ -155,10 +155,10 @@ namespace logReader.Processing
             for (int f = 0; f < trcPaths.Count; f++)
             {
                 string trcPath = trcPaths[f];
-                var fileContext = context.Slice((double)f / trcPaths.Count, 1.0 / trcPaths.Count, Path.GetFileName(trcPath));
+                var fileContext = context.FileSlice(f, trcPaths.Count, Path.GetFileName(trcPath), "Разделение по датам");
                 if (!File.Exists(trcPath))
                 {
-                    context.Log($"Пропуск: файл не найден: {trcPath}");
+                    context.Warn($"Пропуск: файл не найден: {trcPath}");
                     continue;
                 }
 
@@ -167,14 +167,14 @@ namespace logReader.Processing
                     var encoding = LogFileEncoding.Detect(trcPath);
                     if (CanfoxLogParser.LooksLikeCanfoxLog(trcPath, encoding))
                     {
-                        context.Log($"Пропуск: разбивка по датам не поддерживается для CANfox .trc — {Path.GetFileName(trcPath)}");
+                        context.Warn($"Пропуск: разбивка по датам не поддерживается для CANfox .trc — {Path.GetFileName(trcPath)}");
                         continue;
                     }
 
                     DateTime? startTime = TrcLogParser.ParseStartTime(trcPath, encoding);
                     if (!startTime.HasValue)
                     {
-                        context.Log($"Пропуск: в .trc не найден Start time (нужен для разбивки по датам) — {Path.GetFileName(trcPath)}");
+                        context.Warn($"Пропуск: в .trc не найден Start time (нужен для разбивки по датам) — {Path.GetFileName(trcPath)}");
                         continue;
                     }
 
@@ -226,7 +226,7 @@ namespace logReader.Processing
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    context.Log($"Пропуск: ошибка чтения ({Path.GetFileName(trcPath)}): {ex.Message}");
+                    context.Warn($"Пропуск: ошибка чтения ({Path.GetFileName(trcPath)}): {ex.Message}");
                 }
             }
 

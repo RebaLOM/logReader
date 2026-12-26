@@ -23,7 +23,7 @@ namespace logReader.Processing
             var format = AscFileFormat.Read(ascPath, encoding);
             long baseTicks = format.BaseTimeTicks ?? 0;
             if (format.BaseTimeTicks == null)
-                context.Log("Предупреждение: не найдено стартовое время (строка 'date ...'). Время будет считаться от 00:00:00.000.");
+                context.Warn("Предупреждение: не найдено стартовое время (строка 'date ...'). Время будет считаться от 00:00:00.000.");
 
             var deviceByID = CanId.IndexDevices(devices);
 

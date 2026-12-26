@@ -4,7 +4,9 @@ using System.Drawing.Drawing2D;
 namespace logReader.UI;
 
 // One clock per UI thread. Only live transitions hold references to controls.
-internal sealed class Motion(Control owner, Action invalidate)
+internal enum MotionCurve { Response, Symmetric, Reveal, Spring }
+
+internal sealed class Motion(Control owner, Action invalidate, MotionCurve curve = MotionCurve.Response)
 {
     [ThreadStatic] private static Clock? _clock;
     internal static bool Reduced { get; set; }
@@ -47,9 +49,32 @@ internal sealed class Motion(Control owner, Action invalidate)
             return;
         }
         float t = Math.Min(1, (float)Stopwatch.GetElapsedTime(_start).TotalMilliseconds / _duration);
-        Value = _to + (_from - _to) * (1 - t) * (1 - t) * (1 - t);
+        Value = t >= 1 ? _to : _from + (_to - _from) * Evaluate(curve, t);
         if (t >= 1) { _duration = 0; clock.Remove(this); }
         invalidate();
+    }
+
+    internal static float Evaluate(MotionCurve curve, float t)
+    {
+        if (t <= 0 || t >= 1) return Math.Clamp(t, 0, 1);
+        // Critically damped unit step, normalized to land exactly at the end.
+        if (curve == MotionCurve.Spring) return (1 - (1 + 8*t) * MathF.Exp(-8*t)) / (1 - 9*MathF.Exp(-8));
+        (float x1, float y1, float x2, float y2) = curve switch
+        {
+            MotionCurve.Symmetric => (.77f, 0f, .175f, 1f),
+            MotionCurve.Reveal => (.32f, .72f, 0f, 1f),
+            _ => (.23f, 1f, .32f, 1f)
+        };
+        static float Cubic(float a, float b, float u) =>
+            3 * u * (1-u) * ((1-u)*a + u*b) + u*u*u;
+        float lo = 0, hi = 1;
+        for (int i = 0; i < 13; i++)
+        {
+            float u = (lo + hi) / 2;
+            if (Cubic(x1, x2, u) < t) lo = u;
+            else hi = u;
+        }
+        return Cubic(y1, y2, (lo+hi)/2);
     }
 
     private sealed class Clock
@@ -71,7 +96,26 @@ internal sealed class Motion(Control owner, Action invalidate)
 
 internal static class UiPaint
 {
-    internal const int CardRadius = 12, ButtonRadius = 7;
+    internal const int CardRadius = Design.CardRadius, ButtonRadius = Design.ButtonRadius;
+
+    // Mask only foreground content. Native hit testing and tab order remain available.
+    internal static Action Reveal(Control control, int duration)
+    {
+        var fade = new Motion(control, control.Invalidate, MotionCurve.Reveal);
+        fade.Move(1, 0);
+        control.Paint += (_, e) =>
+        {
+            if (fade.Value >= 1 || SystemInformation.HighContrast) return;
+            using var brush = new SolidBrush(Color.FromArgb((int)(255 * (1 - fade.Value)), control.BackColor));
+            e.Graphics.FillRectangle(brush, control.ClientRectangle);
+        };
+        return () =>
+        {
+            if (!control.Visible || !Motion.Allowed) return;
+            fade.Move(0, 0);
+            fade.Move(1, duration);
+        };
+    }
     internal static Color Blend(Color a, Color b, float weight)
     {
         int Mix(int x, int y) => (int)Math.Round(x + (y - x) * weight);
@@ -127,17 +171,48 @@ internal static class UiPaint
         control.Resize += (_, _) => InvalidateRoundedEdges(control, ref previous);
     }
 
-    internal static void FocusLine(TextBox field, Control panel)
+    private sealed class FieldState { internal bool Error; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, FieldState> Fields = new();
+    public static void SetIssue(TextBox field, bool error)
     {
-        var line = new Motion(field, panel.Invalidate);
+        var state = Fields.GetOrCreateValue(field);
+        if (state.Error == error) return;
+        state.Error = error;
+        field.Parent?.Invalidate(Rectangle.Inflate(field.Bounds, 3, 3));
+    }
+
+    internal static void FocusIssue(TextBox field)
+    {
+        SetIssue(field, true);
+        field.TextChanged -= ClearIssue;
+        field.TextChanged += ClearIssue;
+        field.Focus();
+        field.SelectAll();
+
+        static void ClearIssue(object? sender, EventArgs e)
+        {
+            if (sender is not TextBox changed) return;
+            changed.TextChanged -= ClearIssue;
+            SetIssue(changed, false);
+        }
+    }
+
+    internal static void FocusLine(Control field, Control panel)
+    {
+        Rectangle Region() => Rectangle.Inflate(field.Bounds, panel.LogicalToDeviceUnits(3), panel.LogicalToDeviceUnits(3));
+        var line = new Motion(field, () => panel.Invalidate(Region()));
         field.GotFocus += (_, _) => line.Move(1, 120);
         field.LostFocus += (_, _) => line.Move(0, 100);
         panel.Paint += (_, e) =>
         {
-            if (line.Value <= 0 || !field.Visible) return;
+            bool error = Fields.GetOrCreateValue(field).Error;
+            if ((!error && line.Value <= 0) || !field.Visible || field.Parent != panel || !e.ClipRectangle.IntersectsWith(Region())) return;
             var p = ThemeManager.Current;
-            using var brush = new SolidBrush(Blend(p.Surface, p.Accent, line.Value));
-            e.Graphics.FillRectangle(brush, field.Left, field.Bottom, field.Width, panel.LogicalToDeviceUnits(2));
+            int edge = panel.LogicalToDeviceUnits(2);
+            using var pen = new Pen(error ? p.Invalid : Blend(panel.BackColor, p.Focus, line.Value), edge);
+            var bounds = Rectangle.Inflate(field.Bounds, edge / 2, edge / 2);
+            using var outline = Rounded(bounds, panel.LogicalToDeviceUnits(Design.FieldRadius));
+            e.Graphics.DrawPath(pen, outline);
         };
     }
 
@@ -187,6 +262,18 @@ internal static class UiPaint
     {
         var hover = new Motion(button, button.Invalidate);
         var press = new Motion(button, button.Invalidate);
+        Motion? themeIcon = null;
+        if (button.Name == "buttonTheme")
+        {
+            themeIcon = new Motion(button, button.Invalidate, MotionCurve.Symmetric);
+            themeIcon.Move(1, 0);
+            button.TextChanged += (_, _) =>
+            {
+                if (!button.Visible || !button.Focused || !Motion.Allowed) return;
+                themeIcon.Move(0, 0);
+                themeIcon.Move(1, 180);
+            };
+        }
         button.MouseEnter += (_, _) => hover.Move(1, 120);
         button.MouseLeave += (_, _) => { hover.Move(0, 120); press.Move(0, 100); };
         button.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) press.Move(1, 70); };
@@ -200,9 +287,11 @@ internal static class UiPaint
             var p = ThemeManager.Current;
             bool primary = button.Enabled && button.Tag as string == "primary";
             bool nav = (button.Tag as string)?.StartsWith("nav", StringComparison.Ordinal) == true;
-            var fill = Blend(button.BackColor, primary ? Color.White : p.Accent, hover.Value * (primary ? .18f : .10f));
-            fill = Blend(fill, Color.Black, press.Value * .15f);
-            var border = button.Focused ? (primary ? p.AccentText : p.Text)
+            bool secondary = button.BackColor == p.SurfaceAlt;
+            var hoverColor = secondary ? p.Hover : Blend(button.BackColor, primary ? Color.White : p.Accent, primary ? .18f : .10f);
+            var fill = Blend(button.BackColor, hoverColor, hover.Value);
+            fill = secondary ? Blend(fill, p.Pressed, press.Value) : Blend(fill, Color.Black, press.Value * .15f);
+            var border = button.Focused ? (primary ? p.AccentText : p.Focus)
                 : nav || primary ? fill : Blend(p.Border, p.Muted, hover.Value);
             var rect = Rectangle.Inflate(button.ClientRectangle, -1, -1);
             int radius = button.LogicalToDeviceUnits(ButtonRadius);
@@ -225,7 +314,7 @@ internal static class UiPaint
             string caption = button.Text;
             if (button.Name is "navSession" or "navDecoder" or "buttonTrcToAsc" or "buttonHelp" or "buttonTheme")
             {
-                DrawIcon(g, button, rect, p);
+                DrawIcon(g, button, rect, p, themeIcon?.Value ?? 1);
                 rect.X = button.LogicalToDeviceUnits(36);
                 rect.Width = button.Width - rect.X - 3;
                 flags &= ~TextFormatFlags.HorizontalCenter;
@@ -236,11 +325,13 @@ internal static class UiPaint
                     "buttonHelp" => "Справка   F1", _ => caption
                 };
             }
-            TextRenderer.DrawText(g, caption, button.Font, rect, button.Enabled ? button.ForeColor : p.Muted, flags);
+            else if (button.TextAlign == ContentAlignment.MiddleCenter)
+                ActionIcons.Draw(g, button, ref rect, caption, p);
+            TextRenderer.DrawText(g, caption, button.Font, rect, button.Enabled ? button.ForeColor : p.Disabled, flags);
         };
     }
 
-    private static void DrawIcon(Graphics g, Button b, Rectangle bounds, ThemePalette p)
+    private static void DrawIcon(Graphics g, Button b, Rectangle bounds, ThemePalette p, float turn)
     {
         var state = g.Save();
         float s = b.DeviceDpi / 96f;
@@ -268,6 +359,10 @@ internal static class UiPaint
                 g.DrawLine(pen,8,8,8,10); g.DrawLine(pen,8,11,8,12);
                 break;
             default:
+                // Keep the new palette fully opaque. Only the glyph turns.
+                g.TranslateTransform(8, 8);
+                g.RotateTransform((turn - 1) * 36);
+                g.TranslateTransform(-8, -8);
                 if (ThemeManager.Mode == ThemeMode.Dark)
                 {
                     g.DrawEllipse(pen,4,4,8,8);
@@ -292,6 +387,7 @@ internal static class UiPaint
 internal sealed class LogerProgressBar : ProgressBar
 {
     private readonly Motion _fill;
+    internal void Freeze() => _fill.Move(_fill.Value, 0);
     public LogerProgressBar()
     {
         _fill = new Motion(this, Invalidate);

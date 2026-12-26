@@ -37,7 +37,7 @@ namespace logReader.Processing
             {
                 if (!File.Exists(csvPath))
                 {
-                    context.Log($"Пропуск: файл не найден: {csvPath}");
+                    context.Warn($"Пропуск: файл не найден: {csvPath}");
                     continue;
                 }
 
@@ -62,7 +62,7 @@ namespace logReader.Processing
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    context.Log($"Пропуск: ошибка чтения ({Path.GetFileName(csvPath)}): {ex.Message}");
+                    context.Warn($"Пропуск: ошибка чтения ({Path.GetFileName(csvPath)}): {ex.Message}");
                 }
             }
 
@@ -97,14 +97,14 @@ namespace logReader.Processing
                     composites?.Reset();
 
                     var dtc = settings.CollectDtc ? new DtcRowCollector(settings.DtcTimeoutMs) : null;
-                    var fileContext = context.Slice((double)f / inputs.Count, 1.0 / inputs.Count, fileName);
+                    var fileContext = context.FileSlice(f, inputs.Count, fileName, "Объединение CSV");
                     using var lines = LogFileReader.ReadLines(csvPath, encoding, fileContext).GetEnumerator();
                     var header = MatrixCsvLogParser.FindHeader(lines, cancellationToken: context.CancellationToken);
                     if (header == null || !columns.SequenceEqual(header.Columns))
                         return context.Fail($"Строка с CAN ID в файле «{Path.GetFileName(csvPath)}» изменилась во время обработки.");
 
                     var rows = MatrixCsvTiming.ReadRows(MatrixCsvLogParser.ReadDataLines(lines, header), period,
-                        message => context.Log($"Предупреждение ({fileName}): {message}"), context.CancellationToken);
+                        message => context.Warn($"Предупреждение ({fileName}): {message}"), context.CancellationToken);
                     foreach (var row in rows)
                     {
                         string[] parts = row.Line.Split(';');

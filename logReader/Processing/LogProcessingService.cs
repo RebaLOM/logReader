@@ -115,13 +115,17 @@ namespace logReader.Processing
             int stepIndex = 0;
 
             ProcessingContext NextStep(string stage)
-                => context.Slice((double)stepIndex++ / Math.Max(1, totalSteps), 1.0 / Math.Max(1, totalSteps), stage);
+            {
+                int count = Math.Max(1, totalSteps);
+                int step = stepIndex++;
+                return context.FileSlice(step, count, stage, "Обработка пакета");
+            }
 
             void RecordFailure(string name, string reason)
             {
                 expected++;
                 failed++;
-                context.Log($"Пропуск ({name}): {reason}");
+                context.Warn($"Пропуск ({name}): {reason}");
             }
 
             // Ошибка одного файла не должна обрывать весь пакет — отмена обрывает.
@@ -141,7 +145,7 @@ namespace logReader.Processing
                 catch (Exception ex)
                 {
                     failed++;
-                    context.Log($"Ошибка ({label}): {ex.Message}");
+                    context.Error($"Ошибка ({label}): {ex.Message}");
                 }
             }
 
@@ -201,7 +205,7 @@ namespace logReader.Processing
             if (!aggregateTrc)
             {
                 if (batchMode != BatchOutputMode.PerInputFile && settings.Format == OutputFormat.CsvDstConnect && trcFiles.Count > 0)
-                    context.Log("CSV ДСТ: объединение и разбивка по датам не поддерживаются — обработка по одному файлу.");
+                    context.Warn("CSV ДСТ: объединение и разбивка по датам не поддерживаются — обработка по одному файлу.");
                 ProcessPerFile(trcFiles);
                 return new BatchOutcome(created, expected, failed);
             }

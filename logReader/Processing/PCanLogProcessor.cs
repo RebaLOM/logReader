@@ -26,7 +26,7 @@ namespace logReader.Processing
                 : CanfoxLogParser.LooksLikeCanfoxLog(trcPath, encoding, context.CancellationToken);
 
             if (!isCanfox && TrcLogParser.ParseStartTime(trcPath, encoding) == null)
-                context.Log("Предупреждение: в .trc нет Start time — время в выводе как мс от начала записи.");
+                context.Warn("Предупреждение: в .trc нет Start time — время в выводе как мс от начала записи.");
 
             var deviceByID = CanId.IndexDevices(devices, allowUntypedIds: true);
 

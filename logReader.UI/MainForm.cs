@@ -15,7 +15,7 @@ namespace logReader.UI
 
         // Кэш описаний: перечитывается при смене пути или времени изменения файла (правка в Excel).
         private CachedFile<List<Device>> _devicesCache = new(DeviceFiles.LoadDevices);
-        private readonly CachedFile<CompositeRuntime> _compositesCache = new(path => DeviceFiles.LoadComposites(path));
+        private CachedFile<CompositeRuntime> _compositesCache = new(path => DeviceFiles.LoadComposites(path));
         private List<Device>? _cachedDevices => _devicesCache.Value;
 
         private sealed class SaveOptions
@@ -48,7 +48,12 @@ namespace logReader.UI
             ThemeManager.Initialize();
             ApplyAppearance();
             InitializeComponent();
-            Activated += (_, _) => SyncWindowsTheme();
+            Activated += (_, _) =>
+            {
+                SyncWindowsTheme();
+                CheckChangedDescription();
+                if (_workspaceReady && !IsBusy) ProbePaths();
+            };
             UpdateDevicesCreateAddButtonState();
             UpdateCompositesCreateAddButtonState();
             UpdateFilterLabel();
@@ -136,7 +141,6 @@ namespace logReader.UI
                 return;
 
             ApplySaveOptions(dlg);
-            ProbePaths();
         }
 
         private void ApplySaveOptions(SaveOptionsForm dlg)
@@ -157,6 +161,7 @@ namespace logReader.UI
             _saveOptions.DstConnect = dlg.SelectedDstConnectOptions;
             _saveOptions.IncludeDeviceIdHeaderRow = dlg.IncludeDeviceIdHeaderRow;
             _saveOptions.DtcTimeoutMs = dlg.DtcTimeoutMs;
+            ProbePaths();
             NotifySession("Параметры экспорта применены");
             buttonOpenOutput.Visible = false;
             RefreshWorkspaceSummary();
@@ -191,7 +196,7 @@ namespace logReader.UI
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Log("Не удалось сохранить настройки отображения: " + ex.Message);
+                Report(ProcessingLevel.Error, "Не удалось сохранить настройки отображения: " + ex.Message);
                 ThemedMessageBox.Show(this, "Не удалось сохранить настройки отображения. " + ex.Message,
                     "LOGER", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
@@ -291,13 +296,13 @@ namespace logReader.UI
             };
 
             var layout = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, RowCount = 2, Dock = DockStyle.Fill };
-            var lbl = new Label { Text = "Выберите файлы логов или папку", AutoSize = true, Margin = new Padding(3, 3, 3, 12) };
+            var lbl = new Label { Text = "Файлы — один лог или несколько выбранных файлов.\nПапка — пакетная обработка с выбором форматов.", AutoSize = true, Margin = new Padding(3, 3, 3, 12) };
             layout.Controls.Add(lbl, 0, 0);
             layout.SetColumnSpan(lbl, 3);
 
-            var btnFile = new Button { Text = "&Файлы…", AutoSize = true, MinimumSize = new Size(100, 26) };
-            var btnFolder = new Button { Text = "&Папка...", AutoSize = true, MinimumSize = new Size(100, 26) };
-            var btnCancel = new Button { Text = "Отмена", AutoSize = true, MinimumSize = new Size(100, 26), DialogResult = DialogResult.Cancel };
+            var btnFile = new Button { Text = "&Файлы…", AutoSize = true, MinimumSize = new Size(124, Design.ActionHeight) };
+            var btnFolder = new Button { Text = "&Папка...", AutoSize = true, MinimumSize = new Size(124, Design.ActionHeight) };
+            var btnCancel = new Button { Text = "Отмена", AutoSize = true, MinimumSize = new Size(124, Design.ActionHeight), DialogResult = DialogResult.Cancel };
             layout.Controls.Add(btnFile, 0, 1);
             layout.Controls.Add(btnFolder, 1, 1);
             layout.Controls.Add(btnCancel, 2, 1);
@@ -389,13 +394,13 @@ namespace logReader.UI
             string path = textBoxCanLog.Text.Trim();
             if (string.IsNullOrWhiteSpace(path))
             {
-                Log("Ошибка: сначала укажите файл лога (.csv, .trc, .asc или .txt CANfox).");
+                Report(ProcessingLevel.Error, "Ошибка: сначала укажите файл лога (.csv, .trc, .asc или .txt CANfox).");
                 return;
             }
 
             if (_selectedLogFiles.Length == 0 && !Directory.Exists(path) && !File.Exists(path))
             {
-                Log("Ошибка: файл лога не найден.");
+                Report(ProcessingLevel.Error, "Ошибка: файл лога не найден.");
                 return;
             }
 
@@ -411,7 +416,7 @@ namespace logReader.UI
             string path = textBoxCanLog.Text.Trim();
             if (_selectedLogFiles.Length == 0 && !File.Exists(path) && !Directory.Exists(path))
             {
-                Log("Ошибка: для диагностики DTC выберите файлы или папку логов.");
+                Report(ProcessingLevel.Error, "Ошибка: для диагностики DTC выберите файлы или папку логов.");
                 return;
             }
 
@@ -437,31 +442,7 @@ namespace logReader.UI
         }
 
         private void textBoxDevices_TextChanged(object? sender, EventArgs e)
-            => LoadDescription(textBoxDevices.Text.Trim());
-
-        private List<Device>? TryLoadDevices(string path, bool logDetails = false)
-        {
-            try
-            {
-                _descriptionVersion++;
-                _loadingDescription = false;
-                UpdateDevicesCreateAddButtonState();
-                bool reloaded = !_devicesCache.IsCurrent(path);
-                var devices = _devicesCache.Get(path, logDetails ? Log : null);
-                if (reloaded) UpdateFilterLabel();
-                if (reloaded && logDetails)
-                    Log($"Файл посылок загружен: устройств {devices.Count}.");
-                return devices;
-            }
-            // Ошибки разбора приходят из ClosedXML/OpenXML разных типов — для пользователя это одна ошибка загрузки.
-            catch (Exception ex)
-            {
-                _devicesCache.Clear();
-                UpdateFilterLabel();
-                Log($"Ошибка загрузки файла посылок: {ex.Message}");
-                return null;
-            }
-        }
+            => StartDescription(textBoxDevices.Text.Trim());
 
         private void buttonDevicesCreateOrAdd_Click(object? sender, EventArgs e)
         {
@@ -508,24 +489,29 @@ namespace logReader.UI
                     DbcFile.CreateEmpty(sfd.FileName);
 
                 textBoxDevices.Text = sfd.FileName;
-                Log("Файл посылок создан. Откроется редактор.");
+                Report(ProcessingLevel.Info, "Файл посылок создан. Откроется редактор.");
 
                 OpenDevicesEditor();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Log("Ошибка создания файла посылок: " + ex.Message);
+                Report(ProcessingLevel.Error, "Ошибка создания файла посылок: " + ex.Message);
             }
         }
 
         // null — файл можно открыть на запись; иначе причина, понятная пользователю.
+        private static readonly Lock DestinationProbe = new();
+
         private static string? DescribeWriteBlock(string path)
         {
             if (!File.Exists(path)) return null;
             try
             {
-                using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                return null;
+                lock (DestinationProbe)
+                {
+                    using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    return null;
+                }
             }
             catch (UnauthorizedAccessException)
             {
@@ -537,26 +523,26 @@ namespace logReader.UI
             }
         }
 
-        private void OpenDevicesEditor()
+        private async void OpenDevicesEditor()
         {
             string path = textBoxDevices.Text;
             if (!IsDevicesFileSelectedAndExists())
             {
-                Log("Ошибка: файл посылок не найден.");
+                Report(ProcessingLevel.Error, "Ошибка: файл посылок не найден.");
                 return;
             }
 
             string? block = DescribeWriteBlock(path);
             if (block != null)
             {
-                Log("Ошибка: файл посылок: " + block + ".");
+                Report(ProcessingLevel.Error, "Ошибка: файл посылок: " + block + ".");
                 return;
             }
 
             using var editor = new DevicesEditorForm(path);
             if (editor.LoadFailed)
             {
-                Log("Ошибка: файл посылок не прочитан — редактор не открыт.");
+                Report(ProcessingLevel.Error, "Ошибка: файл посылок не прочитан — редактор не открыт.");
                 return;
             }
             editor.ShowDialog(this);
@@ -565,10 +551,11 @@ namespace logReader.UI
             {
                 buttonOpenOutput.Visible = false;
                 _devicesCache.Clear();
-                if (TryLoadDevices(path, logDetails: true) != null)
+                StartDescription(path, false);
+                if (await GetDescriptionAsync() != null)
                 {
                     EnsureFiltersMatchDevices();
-                    Log("Файл посылок обновлён.");
+                    Report(ProcessingLevel.Info, "Файл посылок обновлён.");
                 }
                 UpdateFilterLabel();
             }
@@ -589,21 +576,14 @@ namespace logReader.UI
                 : "Создать .xlsx";
         }
 
-        private CompositeRuntime? EnsureCompositesLoaded()
-        {
-            if (!IsCompositesFileSelectedAndExists())
-            {
-                _compositesCache.Clear();
-                return null;
-            }
-
-            return _compositesCache.Get(textBoxComposites.Text, Log);
-        }
+        private CompositeRuntime? SelectedComposites() =>
+            string.IsNullOrWhiteSpace(textBoxComposites.Text) ? null
+                : _compositesCache.Value ?? throw new InvalidOperationException("Составные параметры не загружены.");
 
         private void textBoxComposites_TextChanged(object? sender, EventArgs e)
         {
-            UpdateCompositesCreateAddButtonState();
             _compositesCache.Clear();
+            PreviewComposites();
         }
 
         private void buttonComposites_Click(object? sender, EventArgs e)
@@ -632,12 +612,12 @@ namespace logReader.UI
                 {
                     CompositeExcelFile.CreateTemplate(sfd.FileName);
                     textBoxComposites.Text = sfd.FileName;
-                    Log("Файл составных параметров создан. Откроется редактор.");
+                    Report(ProcessingLevel.Info, "Файл составных параметров создан. Откроется редактор.");
                     OpenCompositesEditor();
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    Log("Ошибка создания файла составных параметров: " + ex.Message);
+                    Report(ProcessingLevel.Error, "Ошибка создания файла составных параметров: " + ex.Message);
                 }
             }
 
@@ -649,21 +629,21 @@ namespace logReader.UI
             string path = textBoxComposites.Text;
             if (!IsCompositesFileSelectedAndExists())
             {
-                Log("Ошибка: файл составных параметров не найден.");
+                Report(ProcessingLevel.Error, "Ошибка: файл составных параметров не найден.");
                 return;
             }
 
             string? block = DescribeWriteBlock(path);
             if (block != null)
             {
-                Log("Ошибка: файл составных параметров: " + block + ".");
+                Report(ProcessingLevel.Error, "Ошибка: файл составных параметров: " + block + ".");
                 return;
             }
 
             using var editor = new CompositeEditorForm(path);
             if (editor.LoadFailed)
             {
-                Log("Ошибка: файл составных параметров не прочитан — редактор не открыт.");
+                Report(ProcessingLevel.Error, "Ошибка: файл составных параметров не прочитан — редактор не открыт.");
                 return;
             }
             editor.ShowDialog(this);
@@ -672,7 +652,8 @@ namespace logReader.UI
             {
                 buttonOpenOutput.Visible = false;
                 _compositesCache.Clear();
-                Log("Файл составных параметров обновлён.");
+                PreviewComposites();
+                Report(ProcessingLevel.Info, "Файл составных параметров обновлён.");
             }
         }
 
@@ -757,14 +738,14 @@ namespace logReader.UI
             string p = textBoxOutput.Text;
             if (string.IsNullOrWhiteSpace(p))
             {
-                Log("Путь не задан.");
+                Report(ProcessingLevel.Error, "Путь не задан.");
                 return;
             }
 
             bool exists = File.Exists(p) || Directory.Exists(p);
             if (!exists)
             {
-                Log("Файл или папка не найдены.");
+                Report(ProcessingLevel.Error, "Файл или папка не найдены.");
                 return;
             }
 
@@ -779,7 +760,7 @@ namespace logReader.UI
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
-                Log("Не удалось открыть: " + ex.Message);
+                Report(ProcessingLevel.Error, "Не удалось открыть: " + ex.Message);
             }
         }
 
@@ -803,6 +784,7 @@ namespace logReader.UI
         {
             string initialPath = _selectedLogFiles.Length == 0 && File.Exists(textBoxCanLog.Text) ? textBoxCanLog.Text : "";
             using var dialog = new FormatConversionDialog(_conversionPairs, initialPath, Log, _displaySettings.MatrixCsvPeriodMs);
+            dialog.Journal += Report;
             dialog.ShowDialog(this);
         }
 
@@ -810,25 +792,29 @@ namespace logReader.UI
         {
             if (!IsDevicesFileSelectedAndExists())
             {
-                Log("Ошибка: сначала укажите файл посылок (.xlsx, .dbc или .dbf).");
+                Report(ProcessingLevel.Error, "Ошибка: сначала укажите файл посылок (.xlsx, .dbc или .dbf).");
                 return;
             }
 
-            var devices = TryLoadDevices(textBoxDevices.Text, logDetails: true);
+            var devices = await GetDescriptionAsync();
             if (devices == null) return;
             if (devices.Count == 0)
             {
-                Log("Ошибка: устройства не загружены из файла.");
+                Report(ProcessingLevel.Error, "Ошибка: устройства не загружены из файла.");
                 return;
             }
 
             EnsureFiltersMatchDevices();
 
             CompositeRuntime? composites;
-            try { composites = EnsureCompositesLoaded(); }
+            try
+            {
+                if (!await WaitForCompositesAsync()) return;
+                composites = SelectedComposites();
+            }
             catch (Exception ex)
             {
-                Log("Ошибка загрузки составных параметров: " + ex.Message);
+                Report(ProcessingLevel.Error, "Ошибка загрузки составных параметров: " + ex.Message);
                 return;
             }
 
@@ -863,8 +849,12 @@ namespace logReader.UI
         }
 
         // Длительная операция в фоне: ввод заблокирован, есть прогресс и «Отмена».
-        private async Task<T?> RunBusyAsync<T>(string stage, Func<ProcessingContext, CancellationToken, T?> work)
-            where T : class
+        private Task<T?> RunBusyAsync<T>(string stage, Func<ProcessingContext, CancellationToken, T?> work)
+            where T : class => RunBusyOperationAsync<T>(stage,
+                (context, token) => Task.Run(() => work(context, token), token));
+
+        private async Task<T?> RunBusyOperationAsync<T>(string stage,
+            Func<ProcessingContext, CancellationToken, Task<T?>> work) where T : class
         {
             using var cts = new CancellationTokenSource();
             _operation = cts;
@@ -882,25 +872,37 @@ namespace logReader.UI
                 string eta = p.Fraction is > .05 and < 1 && elapsed.TotalSeconds >= 5
                     ? $"  ·  ≈ {TimeSpan.FromSeconds(elapsed.TotalSeconds * (1 / p.Fraction - 1)):hh\\:mm\\:ss}" : "";
                 string status = $"{value / 10}%   ·   {elapsed:hh\\:mm\\:ss}{eta}";
-                labelProgress.Text = status + Environment.NewLine + (string.IsNullOrEmpty(p.Stage) ? stage : p.Stage);
+                string activity = string.IsNullOrEmpty(p.Stage) ? stage : p.Stage;
+                string file = p.Item is { } item ? $"{item.Index}/{item.Count}  ·  {item.Name}" : "";
+                if (_batchItem.Text != file)
+                {
+                    _batchItem.Text = file;
+                    _sourceFilesToolTip.SetToolTip(_batchItem, file);
+                }
+                string display = status + Environment.NewLine + activity;
+                if (labelProgress.Text != display)
+                {
+                    labelProgress.Text = display;
+                    _sourceFilesToolTip.SetToolTip(labelProgress, activity);
+                }
             };
             refresh.Start();
-            var context = new ProcessingContext(Log, progress, cts.Token);
+            var context = new ProcessingContext(progress: progress, cancellationToken: cts.Token) { Journal = Report };
 
             try
             {
-                return await Task.Run(() => work(context, cts.Token), cts.Token);
+                return await work(context, cts.Token);
             }
             catch (OperationCanceledException)
             {
                 _resultInfo = "Операция отменена";
                 NotifySession(_resultInfo);
-                Log("Операция отменена.");
+                Report(ProcessingLevel.Info, "Операция отменена.");
                 return null;
             }
             catch (Exception ex)
             {
-                Log("Критическая ошибка: " + ex.Message);
+                Report(ProcessingLevel.Error, "Критическая ошибка: " + ex.Message);
                 return null;
             }
             finally
@@ -923,6 +925,8 @@ namespace logReader.UI
             buttonCancel.Visible = busy;
             progressBarProcess.Visible = busy;
             labelProgress.Visible = busy;
+            _batchItem.Text = "";
+            _batchItem.Visible = busy;
             progressBarProcess.Value = 0;
             labelProgress.Text = busy ? "0%   ·   00:00:00" + Environment.NewLine + stage : "";
             buttonProcess.Text = busy ? "Обработка..." : "Обработать";
@@ -933,6 +937,7 @@ namespace logReader.UI
         private void buttonCancel_Click(object? sender, EventArgs e)
         {
             _operation?.Cancel();
+            progressBarProcess.Freeze();
             buttonCancel.Enabled = false;
             labelProgress.Text = "Отмена...";
         }
@@ -967,32 +972,42 @@ namespace logReader.UI
 
             if (string.IsNullOrWhiteSpace(canInput))
             {
-                Log("Ошибка: выберите файлы или папку логов.");
+                Report(ProcessingLevel.Error, "Ошибка: выберите файлы или папку логов.");
                 return;
             }
             if (!isBatch && !File.Exists(canInput))
             {
-                Log("Ошибка: файл лога не найден.");
+                Report(ProcessingLevel.Error, "Ошибка: файл лога не найден.");
                 return;
             }
             if (!IsDevicesFileSelectedAndExists())
             {
-                Log("Ошибка: файл посылок (.xlsx, .dbc или .dbf) не найден.");
+                Report(ProcessingLevel.Error, "Ошибка: файл посылок (.xlsx, .dbc или .dbf) не найден.");
                 return;
             }
 
-            string devFull = Path.GetFullPath(textBoxDevices.Text);
-            var allDevices = TryLoadDevices(textBoxDevices.Text, logDetails: true);
+            if (!isBatch && !string.IsNullOrWhiteSpace(textBoxOutput.Text))
+            {
+                string? parent = Path.GetDirectoryName(textBoxOutput.Text.Trim());
+                if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
+                {
+                    Report(ProcessingLevel.Error, $"Ошибка: директория для сохранения не существует: {parent}");
+                    return;
+                }
+            }
+            string devFull = Path.GetFullPath(textBoxDevices.Text.Trim());
+            var allDevices = await GetDescriptionAsync();
             if (allDevices == null) return;
 
             OutputSettings settings;
             try
             {
+                if (!await WaitForCompositesAsync()) return;
                 settings = BuildOutputSettings(outputFormat);
             }
             catch (Exception ex)
             {
-                Log("Ошибка загрузки составных параметров: " + ex.Message);
+                Report(ProcessingLevel.Error, "Ошибка загрузки составных параметров: " + ex.Message);
                 return;
             }
 
@@ -1005,13 +1020,13 @@ namespace logReader.UI
             // Один файл лога — без пакетного режима.
             if (string.IsNullOrWhiteSpace(textBoxOutput.Text))
             {
-                Log("Ошибка: не указан путь сохранения.");
+                Report(ProcessingLevel.Error, "Ошибка: не указан путь сохранения.");
                 return;
             }
 
             if (Directory.Exists(textBoxOutput.Text.Trim()) || Path.EndsInDirectorySeparator(textBoxOutput.Text.Trim()))
             {
-                Log("Ошибка: укажите имя выходного файла.");
+                Report(ProcessingLevel.Error, "Ошибка: укажите имя выходного файла.");
                 return;
             }
             string outputPath = EnsureOutputPathMatchesFormat(textBoxOutput.Text, outputFormat);
@@ -1019,38 +1034,38 @@ namespace logReader.UI
 
             if (Directory.Exists(outputPath) || Path.GetFileName(outputPath).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
-                Log("Ошибка: укажите имя выходного файла.");
+                Report(ProcessingLevel.Error, "Ошибка: укажите имя выходного файла.");
                 return;
             }
             string? parentDir = Path.GetDirectoryName(outputPath);
             if (!string.IsNullOrEmpty(parentDir) && !Directory.Exists(parentDir))
             {
-                Log($"Ошибка: директория для сохранения не существует: {parentDir}");
+                Report(ProcessingLevel.Error, $"Ошибка: директория для сохранения не существует: {parentDir}");
                 return;
             }
 
             string outFull = Path.GetFullPath(outputPath);
             if (outFull.Equals(Path.GetFullPath(canInput), StringComparison.OrdinalIgnoreCase))
             {
-                Log("Ошибка: файл вывода совпадает с файлом лога. Укажите другой путь.");
+                Report(ProcessingLevel.Error, "Ошибка: файл вывода совпадает с файлом лога. Укажите другой путь.");
                 return;
             }
             if (!string.IsNullOrWhiteSpace(settings.CompositesSourcePath)
                 && outFull.Equals(Path.GetFullPath(settings.CompositesSourcePath), StringComparison.OrdinalIgnoreCase))
             {
-                Log("Ошибка: файл вывода совпадает с файлом составных параметров. Укажите другой путь.");
+                Report(ProcessingLevel.Error, "Ошибка: файл вывода совпадает с файлом составных параметров. Укажите другой путь.");
                 return;
             }
             if (outFull.Equals(devFull, StringComparison.OrdinalIgnoreCase))
             {
-                Log("Ошибка: файл вывода совпадает с файлом посылок. Укажите другой путь.");
+                Report(ProcessingLevel.Error, "Ошибка: файл вывода совпадает с файлом посылок. Укажите другой путь.");
                 return;
             }
 
             string? block = DescribeWriteBlock(outputPath);
             if (block != null)
             {
-                Log("Ошибка: выходной файл: " + block + ".");
+                Report(ProcessingLevel.Error, "Ошибка: выходной файл: " + block + ".");
                 return;
             }
 
@@ -1069,12 +1084,12 @@ namespace logReader.UI
             if (result.Success)
             {
                 _resultInfo = $"Строк: {result.RowsWritten:N0}  ·  {_elapsed.Elapsed.TotalSeconds:N1} с";
-                Log($"Файл успешно создан (строк: {result.RowsWritten:N0}).");
+                Report(ProcessingLevel.Success, $"Файл успешно создан (строк: {result.RowsWritten:N0}).");
                 buttonOpenOutput.Visible = true;
             }
             else
             {
-                Log("Обработка завершилась с ошибкой: выходной файл не создан.");
+                Report(ProcessingLevel.Error, "Обработка завершилась с ошибкой: выходной файл не создан.");
                 buttonOpenOutput.Visible = false;
             }
         }
@@ -1098,7 +1113,7 @@ namespace logReader.UI
                 {
                     using var dialog = new DbfSignalReviewForm(path, review);
                     if (dialog.ShowDialog(this) != DialogResult.OK) return null;
-                    if (dialog.SavedPath != null) Log($"Копия DBF сохранена: {dialog.SavedPath}");
+                    if (dialog.SavedPath != null) Report(ProcessingLevel.Info, $"Копия DBF сохранена: {dialog.SavedPath}");
                     return dialog.SelectedLines;
                 }
                 finally { UseWaitCursor = true; }
@@ -1121,19 +1136,19 @@ namespace logReader.UI
         private async Task ProcessBatchAsync(string? inputFolder, IReadOnlyList<string> selectedFiles,
             string devFull, List<Device> allDevices, OutputSettings settings)
         {
-            if (!TryResolveOutputDirectoryForBatch(textBoxOutput.Text, Log, out string outputDir))
+            if (!TryResolveOutputDirectoryForBatch(textBoxOutput.Text, message => Report(ProcessingLevel.Error, message), out string outputDir))
                 return;
 
             if (string.Equals(outputDir, devFull, StringComparison.OrdinalIgnoreCase))
             {
-                Log("Ошибка: папка результатов совпадает с путём к файлу посылок. Укажите другую папку.");
+                Report(ProcessingLevel.Error, "Ошибка: папка результатов совпадает с путём к файлу посылок. Укажите другую папку.");
                 return;
             }
 
             LogFormatKind formats = _saveOptions.FolderFormatFilter;
             if (inputFolder != null && formats == LogFormatKind.None)
             {
-                Log("Ошибка: в «Параметрах экспорта» не выбран ни один формат логов для папки.");
+                Report(ProcessingLevel.Error, "Ошибка: в «Параметрах экспорта» не выбран ни один формат логов для папки.");
                 return;
             }
 
@@ -1163,7 +1178,7 @@ namespace logReader.UI
             }
 
             _resultInfo = $"Создано: {result.Created}/{result.Expected}  ·  ошибок: {result.Failed}  ·  {_elapsed.Elapsed.TotalSeconds:N1} с";
-            Log($"Готово: создано файлов: {result.Created} из {result.Expected}"
+            Report(result.Failed > 0 ? ProcessingLevel.Error : ProcessingLevel.Success, $"Готово: создано файлов: {result.Created} из {result.Expected}"
                 + (result.Failed > 0 ? $", с ошибками: {result.Failed}." : "."));
             buttonOpenOutput.Visible = result.Created > 0;
         }
@@ -1185,14 +1200,14 @@ namespace logReader.UI
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    context.Log($"Пропуск: {Path.GetFileName(path)} — {ex.Message}");
+                    context.Warn($"Пропуск: {Path.GetFileName(path)} — {ex.Message}");
                 }
             }
 
             if (count == 0)
-                context.Log("Ошибка: в папке не найдено файлов .csv, .trc, .asc или .txt.");
+                context.Error("Ошибка: в папке не найдено файлов .csv, .trc, .asc или .txt.");
             else if (files.Count == 0)
-                context.Log($"Ошибка: в папке найдено {count} файл(ов), но нет файлов выбранных форматов.");
+                context.Error($"Ошибка: в папке найдено {count} файл(ов), но нет файлов выбранных форматов.");
             else
                 context.Log($"Папка с логами: найдено {count} файл(ов), выбрано {files.Count}.");
             return files;
@@ -1206,7 +1221,7 @@ namespace logReader.UI
             CompositesSourcePath = textBoxComposites.Text.Trim(),
             Format = outputFormat,
             Filter = OutputFilter.From(_deviceEnabled, _paramEnabled),
-            Composites = EnsureCompositesLoaded(),
+            Composites = SelectedComposites(),
             IncludeDeviceIdHeaderRow = _saveOptions.IncludeDeviceIdHeaderRow,
             MatrixCsvPeriodMs = _displaySettings.MatrixCsvPeriodMs,
             UseWorktableDate = _displaySettings.UseWorktableDate,
@@ -1258,13 +1273,13 @@ namespace logReader.UI
                 _length = info.Length;
             }
 
-            if (log != null)
-            {
-                foreach (string warning in _warnings)
-                    log(warning);
-            }
-
+            if (log != null) ReplayWarnings(log);
             return Value!;
+        }
+
+        public void ReplayWarnings(Action<string> log)
+        {
+            foreach (string warning in _warnings) log(warning);
         }
 
         public void Clear()

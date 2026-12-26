@@ -47,7 +47,7 @@ namespace logReader.UI
 
         private void BuildLayout()
         {
-            _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {_path}";
+            _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {Path.GetFileName(Path.GetDirectoryName(_path))}";
 
             _grid.Dock = DockStyle.Fill;
             _grid.AllowUserToAddRows = false;
@@ -78,7 +78,7 @@ namespace logReader.UI
             _grid.Columns["Trigger"]!.FillWeight = 14;
             _grid.Columns["Sources"]!.FillWeight = 38;
 
-            var gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 0, 24, 0), Tag = "background" };
+            var gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Design.SectionGap, 0, Design.SectionGap, 0), Tag = "background" };
             gridHost.Controls.Add(_grid);
 
             _btnAdd.Text = "&Добавить параметр";
@@ -103,7 +103,7 @@ namespace logReader.UI
             Controls.Add(gridHost);
             Controls.Add(_lblCount);
             Controls.Add(DialogLayout.Actions(_btnAdd, _btnEdit, _btnDelete));
-            Controls.Add(DialogLayout.Header(this, "Конфигурация / XLSX", "Составные параметры", _lblInfo));
+            Controls.Add(DialogLayout.Header(this, "Конфигурация / XLSX", "Составные параметры", _lblInfo, _path));
             Controls.Add(DialogLayout.Footer(_btnSave, "Enter — изменить · Delete — удалить"));
         }
 
@@ -115,7 +115,7 @@ namespace logReader.UI
                 _signals = CompositeExcelFile.ReadAll(_path, null, _skippedRows);
                 RefreshGrid();
                 if (_skippedRows.Count > 0)
-                    _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {_path}   (некорректных строк: {_skippedRows.Count} — см. предупреждение при сохранении)";
+                    _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {Path.GetFileName(Path.GetDirectoryName(_path))}   (некорректных строк: {_skippedRows.Count} — см. предупреждение при сохранении)";
             }
             catch (Exception ex)
             {

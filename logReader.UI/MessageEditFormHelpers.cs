@@ -61,6 +61,13 @@ namespace logReader.UI
             SetFill(grid, "Count", 7, 56);
         }
 
+        public static void ConfigureSignalActions(FlowLayoutPanel row, Button add, Button edit, Button delete)
+        {
+            add.MinimumSize = new Size(158, Design.ActionHeight);
+            edit.MinimumSize = delete.MinimumSize = new Size(108, Design.ActionHeight);
+            row.Controls.AddRange([add, edit, delete]);
+        }
+
         public static void ApplySignalListColumnWeights(DataGridView grid)
         {
             if (grid.Columns["Color"] is DataGridViewColumn colorCol)
@@ -78,7 +85,7 @@ namespace logReader.UI
             SetFill(grid, "StartBit", 7, 52);
             SetFill(grid, "Length", 7, 52);
             SetFill(grid, "Type", 9, 64);
-            SetFill(grid, "Factor", 11, 56);
+            SetFill(grid, "Factor", 13, 84);
             SetFill(grid, "Offset", 11, 56);
             SetFill(grid, "Unit", 10, 48);
             SetFill(grid, "Order", 12, 72);
@@ -131,7 +138,7 @@ namespace logReader.UI
             DataGridView signalGrid,
             CanPayloadGridControl payloadGrid)
         {
-            var host = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 12, 6) };
+            var host = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Design.Inset, 0, Design.Inset, 6) };
 
             var split = new TableLayoutPanel
             {
@@ -199,7 +206,8 @@ namespace logReader.UI
         {
             if (grid.Columns[name] is not DataGridViewColumn col) return;
             col.FillWeight = weight;
-            col.MinimumWidth = minWidth;
+            col.MinimumWidth = Math.Max(grid.LogicalToDeviceUnits(minWidth),
+                TextRenderer.MeasureText(col.HeaderText, grid.Font).Width + grid.LogicalToDeviceUnits(8));
         }
 
         public static bool TryParseOptionalInt(string? text, out int? value)

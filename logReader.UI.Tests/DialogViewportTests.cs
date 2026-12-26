@@ -70,9 +70,11 @@ public sealed class DialogViewportTests
         Assert.False(scroll.HorizontalScroll.Visible, "Settings must fit the viewport width without a second scrollbar.");
         AssertVisible(form, Assert.IsType<Button>(form.AcceptButton));
         AssertVisible(form, Assert.IsType<Button>(form.CancelButton));
-        foreach (string field in new[] { "_comboOutputFormat", "_numBlockPeriod", "_comboDtcInclusion", "_numDtcTimeout", "_formatsList" })
+        foreach (string field in new[] { "_formatPicker", "_numBlockPeriod", "_comboDtcInclusion", "_numDtcTimeout", "_formatsList" })
         {
             var control = (Control)typeof(SaveOptionsForm).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(form)!;
+            if (control is OutputFormatPicker picker)
+                control = picker.Controls.OfType<RadioButton>().Single(button => button.Checked);
             // WinForms keeps the focused editor visible during layout. Move the
             // keyboard focus with the viewport, as actual Tab navigation does.
             Assert.True(control.Focus(), $"The setting {field} must remain reachable by keyboard.");
@@ -86,7 +88,7 @@ public sealed class DialogViewportTests
 
         var body = form.Controls.Find("saveOptionsBody", true).Single();
         int expandedHeight = body.Height;
-        var outputFormat = Field<ComboBox>(form, "_comboOutputFormat");
+        var outputFormat = Field<OutputFormatPicker>(form, "_formatPicker");
         outputFormat.SelectedIndex = 1;
         Pump(form);
         Assert.False(Field<Panel>(form, "_dstPanel").Visible);

@@ -22,7 +22,7 @@ internal sealed class WorktableClock
             date = FindDate("20" + folder);
         if (date.HasValue) return new WorktableClock(date.Value);
 
-        context.Log($"Предупреждение: для «{Path.GetFileName(path)}» не найдена дата в имени файла или папки. Формат даты Worktable не применён, исходный формат времени сохранён.");
+        context.Warn($"Предупреждение: для «{Path.GetFileName(path)}» не найдена дата в имени файла или папки. Формат даты Worktable не применён, исходный формат времени сохранён.");
         return null;
     }
 

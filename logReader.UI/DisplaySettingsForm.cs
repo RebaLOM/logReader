@@ -17,7 +17,7 @@ internal sealed class DisplaySettingsForm : Form
         ShowInTaskbar = false;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Padding = new Padding(24);
+        Padding = new Padding(Design.SectionGap);
 
         var root = new TableLayoutPanel
         {
@@ -75,7 +75,7 @@ internal sealed class DisplaySettingsForm : Form
 
         var preview = new TableLayoutPanel
         {
-            ColumnCount = 6, RowCount = 1, Tag = "surface-alt", Padding = new Padding(8),
+            ColumnCount = 6, RowCount = 1, Tag = "surface-alt", Padding = new Padding(Design.Gap),
             Height = 78, Margin = new Padding(0, 0, 0, 16), Dock = DockStyle.Top
         };
         var slots = new Label[preview.ColumnCount];
@@ -117,7 +117,7 @@ internal sealed class DisplaySettingsForm : Form
         var appearance = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(0,0,0,16) };
         CheckBox Option(string name, string title, bool value)
         {
-            var option = new CheckBox { Name = name, Text = title, AutoSize = true, Checked = value,
+            var option = new PreferenceSwitch { Name = name, Text = title, AutoSize = true, Checked = value,
                 Tag = "background", Margin = new Padding(0,4,16,4) };
             appearance.Controls.Add(option);
             return option;
@@ -141,7 +141,7 @@ internal sealed class DisplaySettingsForm : Form
             Text = "Отмена",
             TabIndex = 1,
             AutoSize = true,
-            MinimumSize = new Size(100, 34),
+            MinimumSize = new Size(100, Design.ActionHeight),
             DialogResult = DialogResult.Cancel,
             Margin = Padding.Empty
         };
@@ -151,7 +151,7 @@ internal sealed class DisplaySettingsForm : Form
             Text = "OK",
             TabIndex = 0,
             AutoSize = true,
-            MinimumSize = new Size(100, 34),
+            MinimumSize = new Size(100, Design.ActionHeight),
             DialogResult = DialogResult.OK,
             Margin = new Padding(0, 0, 8, 0)
         };

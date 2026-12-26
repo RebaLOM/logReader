@@ -5,8 +5,15 @@ namespace logReader.UI;
 
 public partial class MainForm
 {
-    private readonly record struct JournalEntry(DateTime Time, string Level, string Text);
-    private readonly ConcurrentQueue<string> _messages = new();
+    private readonly record struct JournalEntry(DateTime Time, ProcessingLevel Kind, string Text)
+    {
+        public string Level => Kind switch
+        {
+            ProcessingLevel.Error => "Ошибка", ProcessingLevel.Warning => "Предупреждение", ProcessingLevel.Success => "Готово", _ => "Событие"
+        };
+    }
+    private event Action? JournalChanged;
+    private readonly ConcurrentQueue<JournalEntry> _messages = new();
     private readonly List<JournalEntry> _entries = [];
     private int _posted;
     private Button _collapse = null!;
@@ -19,10 +26,16 @@ public partial class MainForm
     };
     private int? _requestedJournalHeight;
 
-    private void Log(string message)
+    // Older readers still expose Action<string>. Classify at that boundary only.
+    private void Log(string message) => Report(IsWorkspaceError(message) ? ProcessingLevel.Error
+        : message.Contains("предупреждение", StringComparison.OrdinalIgnoreCase) ? ProcessingLevel.Warning
+        : message.Contains("успешно", StringComparison.OrdinalIgnoreCase) || message.StartsWith("Готово:")
+            ? ProcessingLevel.Success : ProcessingLevel.Info, message);
+
+    private void Report(ProcessingLevel kind, string message)
     {
         if (IsDisposed || Disposing) return;
-        _messages.Enqueue(message);
+        _messages.Enqueue(new(DateTime.Now, kind, message));
         if (!InvokeRequired) { FlushMessages(); return; }
         if (!IsHandleCreated || Interlocked.Exchange(ref _posted, 1) != 0) return;
         try { BeginInvoke(FlushMessages); }
@@ -34,15 +47,15 @@ public partial class MainForm
         Interlocked.Exchange(ref _posted, 0);
         if (IsDisposed || Disposing || _messages.IsEmpty) return;
         var batch = new StringBuilder();
-        while (_messages.TryDequeue(out var message))
+        JournalEntry? status = null;
+        while (_messages.TryDequeue(out var entry))
         {
-            string level = IsWorkspaceError(message) ? "Ошибка"
-                : message.Contains("предупреждение", StringComparison.OrdinalIgnoreCase) ? "Предупреждение"
-                : message.Contains("успешно", StringComparison.OrdinalIgnoreCase) || message.StartsWith("Готово:") ? "Готово" : "Событие";
-            _entries.Add(new(DateTime.Now, level, message));
-            batch.AppendLine(message);
-            UpdateWorkspaceStatusFromLog(message);
+            _entries.Add(entry);
+            batch.AppendLine(entry.Text);
+            if (entry.Kind is ProcessingLevel.Error or ProcessingLevel.Success) status = entry;
         }
+        if (status.HasValue) UpdateWorkspaceStatusFromLog(status.Value);
+        JournalChanged?.Invoke();
         int start = textBoxLog.SelectionStart, length = textBoxLog.SelectionLength;
         bool reading = textBoxLog.Focused && (length != 0 || start < textBoxLog.TextLength);
         textBoxLog.AppendText(batch.ToString());
@@ -139,6 +152,8 @@ public partial class MainForm
         });
         Action("Очистить", "journalClear", (_, _) => { _entries.Clear(); textBoxLog.Clear(); });
         _collapse = Action("Свернуть", "journalCollapse", (_, _) => ToggleJournal());
+        var revealTitle = UiPaint.Reveal(title, 200);
+        _collapse.TextChanged += (_, _) => revealTitle();
         journal.Controls.Add(line, 0, 0);
     }
 
@@ -151,9 +166,9 @@ public partial class MainForm
 
     private void BrowseJournal()
     {
-        using var dialog = new Form { Text = "Журнал операций · снимок на " + DateTime.Now.ToString("HH:mm:ss"),
-            ClientSize = new Size(900, 520), MinimumSize = new Size(620, 320), StartPosition = FormStartPosition.CenterParent,
-            Padding = new Padding(16) };
+        using var dialog = new Form { Text = "Журнал операций",
+            ClientSize = new Size(900, 520), MinimumSize = new Size(730, 320), StartPosition = FormStartPosition.CenterParent,
+            Padding = new Padding(Design.GroupGap) };
         var search = new TextBox { Dock = DockStyle.Fill, PlaceholderText = "Поиск по сообщениям", AccessibleName = "Поиск в журнале" };
         var level = new ComboBox { Dock = DockStyle.Left, Width = 160, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Уровень" };
         level.Items.AddRange(["Все сообщения","Ошибка","Предупреждение","Готово","Событие"]);
@@ -163,7 +178,8 @@ public partial class MainForm
         searchBox.Controls.Add(search);
         var copy = new Button { Text = "Скопировать", Dock = DockStyle.Right, Width = 120 };
         var close = new Button { Text = "Закрыть", Dock = DockStyle.Right, Width = 96, DialogResult = DialogResult.Cancel };
-        line.Controls.AddRange([searchBox, level, copy, close]);
+        var follow = new CheckBox { Text = "Автопрокрутка", Checked = true, Dock = DockStyle.Right, Width = 126 };
+        line.Controls.AddRange([searchBox, level, follow, copy, close]);
         dialog.CancelButton = close;
         dialog.Shown += (_, _) => search.Focus();
         var grid = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, RowHeadersVisible = false, AllowUserToAddRows = false,
@@ -174,28 +190,44 @@ public partial class MainForm
         grid.Columns.Add("message", "Сообщение");
         grid.Columns[2].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         foreach (DataGridViewColumn column in grid.Columns) column.SortMode = DataGridViewColumnSortMode.NotSortable;
-        var snapshot = _entries.ToArray();
-        JournalEntry[] rows = snapshot;
+        var rows = new List<JournalEntry>();
+        int consumed = 0;
+        void Append()
+        {
+            string query = search.Text.Trim();
+            string selected = level.Text;
+            for (; consumed < _entries.Count; consumed++)
+            {
+                var item = _entries[consumed];
+                if ((level.SelectedIndex == 0 || item.Level == selected)
+                    && item.Text.Contains(query, StringComparison.OrdinalIgnoreCase)) rows.Add(item);
+            }
+            grid.RowCount = rows.Count;
+            grid.Invalidate();
+            if (follow.Checked && grid.IsHandleCreated && rows.Count > grid.DisplayedRowCount(false))
+                grid.FirstDisplayedScrollingRowIndex = Math.Max(0, rows.Count - Math.Max(1, grid.DisplayedRowCount(false)));
+        }
         void Filter()
         {
-            rows = snapshot.Where(r => (level.SelectedIndex == 0 || level.Text == r.Level)
-                && r.Text.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
-            grid.RowCount = rows.Length;
-            grid.Invalidate();
+            rows.Clear();
+            consumed = 0;
+            Append();
         }
+        follow.CheckedChanged += (_, _) => Append();
+        dialog.Shown += (_, _) => Append();
         grid.CellValueNeeded += (_, e) =>
         {
-            if ((uint)e.RowIndex >= rows.Length) return;
+            if ((uint)e.RowIndex >= rows.Count) return;
             var row = rows[e.RowIndex];
             e.Value = e.ColumnIndex switch { 0 => row.Time.ToString("HH:mm:ss"), 1 => row.Level, _ => row.Text };
         };
         grid.CellFormatting += (_, e) =>
         {
-            if ((uint)e.RowIndex >= rows.Length || e.ColumnIndex != 1 || e.CellStyle == null) return;
+            if ((uint)e.RowIndex >= rows.Count || e.ColumnIndex != 1 || e.CellStyle == null) return;
             var p = ThemeManager.Current;
             e.CellStyle.ForeColor = rows[e.RowIndex].Level switch
             {
-                "Ошибка" => p.Danger, "Готово" => p.Success, "Предупреждение" => ThemeManager.Mode == ThemeMode.Dark ? p.Accent : Color.SaddleBrown, _ => p.Text
+                "Ошибка" => p.Danger, "Готово" => p.Success, "Предупреждение" => p.Warning, _ => p.Text
             };
         };
         search.TextChanged += (_, _) => Filter();
@@ -205,7 +237,9 @@ public partial class MainForm
         dialog.Controls.AddRange([grid, line]);
         UiScaling.Apply(dialog);
         ThemeManager.Attach(dialog);
-        dialog.ShowDialog(this);
+        JournalChanged += Append;
+        try { dialog.ShowDialog(this); }
+        finally { JournalChanged -= Append; }
     }
 
     // Reading the latest sample caps UI work even when a parser posts thousands of updates.

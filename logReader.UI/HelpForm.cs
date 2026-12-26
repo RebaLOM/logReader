@@ -11,11 +11,16 @@ namespace logReader.UI
         public HelpForm()
         {
             InitializeComponent();
-            textBoxSearch.PlaceholderText = "Найти в справке   ·   Ctrl + F";
+            textBoxSearch.PlaceholderText = "Поиск   ·   Ctrl+F    Далее   ·   F3";
             textBoxSearch.AccessibleName = "Поиск по справке";
             KeyPreview = true;
             KeyDown += (_, e) =>
             {
+                if (e.KeyCode == Keys.F3 || (textBoxSearch.Focused && e.KeyCode == Keys.Enter))
+                {
+                    NextMatch(e.Shift);
+                    e.SuppressKeyPress = true;
+                }
                 if (e.Control && e.KeyCode == Keys.F) { textBoxSearch.Focus(); textBoxSearch.SelectAll(); e.SuppressKeyPress = true; }
                 if (e.KeyCode == Keys.Escape && textBoxSearch.TextLength > 0) { textBoxSearch.Clear(); e.SuppressKeyPress = true; }
             };
@@ -136,7 +141,32 @@ namespace logReader.UI
             if (topic == null)
                 return;
 
+            Text = "Справка";
+            richTextBoxHelp.HideSelection = false;
             HelpRenderer.Render(richTextBoxHelp, topic, textBoxSearch.Text.Trim());
+        }
+
+        private void NextMatch(bool backwards)
+        {
+            string query = textBoxSearch.Text.Trim();
+            if (query.Length == 0 || treeViewTopics.Nodes.Count == 0) return;
+            var box = richTextBoxHelp;
+            string body = box.Text;
+            var hits = new List<int>();
+            for (int i = 0; i < body.Length; i += query.Length)
+            {
+                i = body.IndexOf(query, i, StringComparison.OrdinalIgnoreCase);
+                if (i < 0) break;
+                hits.Add(i);
+            }
+            if (hits.Count == 0) return;
+            int next = backwards ? hits.FindLastIndex(i => i < box.SelectionStart)
+                : hits.FindIndex(i => i >= box.SelectionStart + box.SelectionLength);
+            if (next < 0) next = backwards ? hits.Count - 1 : 0;
+            box.HideSelection = false;
+            box.Select(hits[next], query.Length);
+            box.ScrollToCaret();
+            Text = $"Справка — совпадение {next + 1} из {hits.Count} в разделе";
         }
 
         private void textBoxSearch_TextChanged(object? sender, EventArgs e)

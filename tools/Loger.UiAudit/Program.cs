@@ -35,6 +35,8 @@ internal static partial class Program
         Environment.SetEnvironmentVariable("LOGER_PREFERENCES_PATH", Path.Combine(_output, "preferences.json"));
         Environment.SetEnvironmentVariable("LOGER_DISPLAY_SETTINGS_PATH", Path.Combine(_output, "display-settings.json"));
         Environment.SetEnvironmentVariable("LOGER_THEME", theme);
+        if (args.Contains("--reduce-motion"))
+            File.WriteAllText(Path.Combine(_output, "display-settings.json"), JsonSerializer.Serialize(new { ReduceMotion = true }));
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -58,6 +60,17 @@ internal static partial class Program
                 return LivePaintAudit(assemblyPath, theme);
             if (args.Contains("--resize-only"))
                 return ResizeAudit(assemblyPath, theme);
+            if (args.Contains("--export-matrix"))
+            {
+                PrepareFixtures(out _, out string dbcPath, out _, out _);
+                using var workspace = Form("MainForm");
+                Show(workspace);
+                foreach (string format in new[] { "Csv", "Xlsx", "CsvDstConnect" })
+                    CheckBatchRoutes(workspace, dbcPath, format);
+                workspace.Close();
+                File.WriteAllText(Path.Combine(_output, "matrix.json"), JsonSerializer.Serialize(Checks, Json));
+                return _failures == 0 ? 0 : 1;
+            }
             if (args.Contains("--workspace-stress"))
                 return WorkspaceStress(iterations, theme);
             if (args.Contains("--profile-only"))
@@ -264,6 +277,12 @@ internal static partial class Program
                     search.Clear();
                     level.SelectedIndex = 0;
                     Require(grid.RowCount == count, "Reset did not restore journal entries.");
+                    var follow = controls.OfType<CheckBox>().Single();
+                    follow.Checked = false;
+                    main.GetType().GetMethod("Log", Members)!.Invoke(main, ["Ошибка: новая запись"]);
+                    Require(grid.RowCount == count + 1 && grid[1, count].Value as string == "Ошибка",
+                        "Live journal dropped the new entry with follow off.");
+                    follow.Checked = true;
                 });
             });
         Check("source chooser modal can be cancelled without input changes", () =>
@@ -294,14 +313,27 @@ internal static partial class Program
             Require(list.Items.Count == 6, "Expected All + all five supported input format options.");
             Require(list.CheckedItems.Count == 6, "Initial format-selection semantics changed.");
             Capture(options, "save-options-all-formats");
-            var outputFormat = Field<ComboBox>(options, "_comboOutputFormat");
-            Require(outputFormat.Focus(), "Output format could not receive focus.");
-            Capture(options, "save-options-format-focused");
-            outputFormat.DroppedDown = true;
-            Pump();
-            Require(outputFormat.DroppedDown, "The output format list did not open from the focused control.");
-            outputFormat.DroppedDown = false;
-            outputFormat.SelectedIndex = 2; Pump();
+            if (options.Controls.Find("outputFormatPicker", true).SingleOrDefault() is Control picker)
+            {
+                var choices = picker.Controls.OfType<RadioButton>().OrderBy(c => c.TabIndex).ToArray();
+                Require(choices.Length == 3 && choices.All(InViewport), "Format choices must fit together.");
+                Require(choices[1].Focus(), "CSV could not receive focus.");
+                Capture(options, "save-options-format-focused");
+                choices[2].PerformClick();
+                Pump();
+                Require(choices[2].Checked && choices.Count(c => c.Checked) == 1, "Format choice is not exclusive.");
+            }
+            else
+            {
+                var outputFormat = Field<ComboBox>(options, "_comboOutputFormat");
+                Require(outputFormat.Focus(), "Output format could not receive focus.");
+                Capture(options, "save-options-format-focused");
+                outputFormat.DroppedDown = true;
+                Pump();
+                Require(outputFormat.DroppedDown, "The output format list did not open from the focused control.");
+                outputFormat.DroppedDown = false;
+                outputFormat.SelectedIndex = 2; Pump();
+            }
             Capture(options, "save-options-dst-all-formats");
             // In a redesigned dialog every existing format fits without scrolling at 96DPI.
             if (_ui.GetType("logReader.UI.ThemeManager") != null)
@@ -356,7 +388,7 @@ internal static partial class Program
                     Capture(form, "help-search");
                 }
                 if (scenario.Name == "save-options")
-                { Field<ComboBox>(form, "_comboOutputFormat").SelectedIndex = 2; Pump(); Capture(form, "save-options-dst"); }
+                { SelectFormat(form, 2); Pump(); Capture(form, "save-options-dst"); }
                 form.Close(); Pump();
             });
     }
@@ -448,18 +480,18 @@ internal static partial class Program
         });
     }
 
-    private static void CheckBatchRoutes(Form main, string description)
+    private static void CheckBatchRoutes(Form main, string description, string format = "Csv")
     {
         string folder = Path.Combine(_output, "fixtures", "batch"); Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "a.trc"), ";   Start time: 26.04.2023 23:59:59.990.0\n     1)         5.0  Rx     0CFF0008  8  01 00 00 00 00 00 00 00\n     2)        20.0  Rx     0CFF0008  8  02 00 00 00 00 00 00 00\n");
         File.WriteAllText(Path.Combine(folder, "b.trc"), ";   Start time: 27.04.2023 01:00:00.000.0\n     1)        10.0  Rx     0CFF0008  8  03 00 00 00 00 00 00 00\n");
         foreach (string mode in new[] { "PerInputFile", "MergeToSingleFile", "SplitTrcByDate" })
-            Check("UI batch route " + mode, () =>
+            Check("UI batch route " + format + " " + mode, () =>
             {
-                string output = Path.Combine(_output, "batch-" + mode); Directory.CreateDirectory(output);
+                string output = Path.Combine(_output, "batch-" + format + "-" + mode); Directory.CreateDirectory(output);
                 SetInput(main, folder, description, output);
                 object options = Get(main, "_saveOptions")!;
-                options.GetType().GetProperty("OutputFormat")!.SetValue(options, EnumValue("OutputFormat", "Csv"));
+                options.GetType().GetProperty("OutputFormat")!.SetValue(options, EnumValue("OutputFormat", format));
                 options.GetType().GetProperty("BatchMode")!.SetValue(options, EnumValue("BatchOutputMode", mode));
                 Field<Button>(main, "buttonProcess").PerformClick();
                 try
@@ -472,9 +504,10 @@ internal static partial class Program
                     Capture(main, "batch-failure-" + mode);
                     throw new InvalidOperationException($"{ex.Message}; idle={Get(main, "_operation") == null}; processEnabled={Field<Button>(main, "buttonProcess").Enabled}; openVisible={Field<Button>(main, "buttonOpenOutput").Visible}; journal={Field<TextBox>(main, "textBoxLog").Text}", ex);
                 }
-                string[] files = Directory.GetFiles(output, "*.csv");
-                Require(files.Length == (mode == "MergeToSingleFile" ? 1 : 2), "Batch output file count mismatch.");
+                string[] files = Directory.GetFiles(output, format == "Xlsx" ? "*.xlsx" : "*.csv");
+                Require(files.Length == (mode == "MergeToSingleFile" && format != "CsvDstConnect" ? 1 : 2), "Batch output file count mismatch.");
                 Require(Field<Button>(main, "buttonOpenOutput").Visible && Field<Button>(main, "buttonProcess").Enabled, "Batch did not return successful idle UI.");
+                if (format != "Csv") return;
                 if (mode == "MergeToSingleFile")
                     Require(File.ReadAllLines(files[0]).Contains("2023-04-26 23:59:59.995;1"), "Merged batch output values changed.");
                 if (mode == "SplitTrcByDate")
@@ -495,7 +528,7 @@ internal static partial class Program
                     Activator.CreateInstance(_core.GetType("logReader.DstConnectOptions")!)!, folder, EnumValue("LogFormatKind", "All"), false);
                 Show(form);
                 WaitForFolderOptions(form);
-                Require(Field<ComboBox>(form, "_comboOutputFormat").SelectedIndex == Array.IndexOf(new[] { "Xlsx", "Csv", "CsvDstConnect" }, mode), "Showing changed the selected " + mode + " format.");
+                Require(ReadFormat(form) == Array.IndexOf(new[] { "Xlsx", "Csv", "CsvDstConnect" }, mode), "Showing changed the selected " + mode + " format.");
                 ((Button)form.AcceptButton!).PerformClick(); Pump();
                 Require(GetProperty(form, "SelectedOutputFormat")!.ToString() == mode, "Initial format was not committed unchanged.");
             }
@@ -507,7 +540,7 @@ internal static partial class Program
             {
                 using var form = SaveForm(folder); Show(form);
                 WaitForFolderOptions(form);
-                Field<ComboBox>(form, "_comboOutputFormat").SelectedIndex = selection;
+                SelectFormat(form, selection);
                 Field<ComboBox>(form, "_comboBatchMode").SelectedIndex = selection;
                 Field<CheckBox>(form, "_chkIncludeDeviceIdRow").Checked = true;
                 Field<NumericUpDown>(form, "_numBlockPeriod").Value = 250;
@@ -522,6 +555,18 @@ internal static partial class Program
                 Require((int)GetProperty(dst, "BlockPeriodMs")! == 250 && (int)GetProperty(dst, "BlockStartIndex")! == 17, "DST settings not committed.");
             });
         }
+    }
+
+    private static int ReadFormat(Form form) =>
+        form.Controls.Find("outputFormatPicker", true).SingleOrDefault() is Control picker
+            ? picker.Controls.OfType<RadioButton>().Single(c => c.Checked).TabIndex
+            : Field<ComboBox>(form, "_comboOutputFormat").SelectedIndex;
+
+    private static void SelectFormat(Form form, int index)
+    {
+        if (form.Controls.Find("outputFormatPicker", true).SingleOrDefault() is Control picker)
+            picker.Controls.OfType<RadioButton>().Single(c => c.TabIndex == index).PerformClick();
+        else Field<ComboBox>(form, "_comboOutputFormat").SelectedIndex = index;
     }
 
     private static Form SaveForm(string folder) => Form("SaveOptionsForm", EnumValue("OutputFormat", "Csv"), EnumValue("BatchOutputMode", "PerInputFile"),

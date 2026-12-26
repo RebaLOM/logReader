@@ -22,11 +22,11 @@ namespace logReader.UI
                 Math.Clamp(form.Top, available.Top, available.Bottom - height), width, height);
         }
 
-        public static Panel Header(Form owner, string category, string title, Label? description = null)
+        public static Panel Header(Form owner, string category, string title, Label? description = null, string? copyPath = null)
         {
-            var header = new Panel { Dock = DockStyle.Top, Height = description == null ? 92 : 112, Padding = new Padding(24, 12, 24, 10), Tag = "background" };
+            var header = new Panel { Dock = DockStyle.Top, Height = description == null ? 92 : 112, Padding = Design.DialogInsets, Tag = "background" };
             var kicker = new Label { Text = category.ToUpperInvariant(), AutoSize = true, Location = new Point(24, 12), Tag = "muted" };
-            var titleFont = new Font("Segoe UI", 18, FontStyle.Bold);
+            var titleFont = Design.TitleFont(Design.DialogTitle);
             var heading = new Label { Text = title, AutoSize = true, Location = new Point(22, 33), Font = titleFont };
             owner.Disposed += (_, _) => titleFont.Dispose();
             header.Controls.Add(kicker);
@@ -43,14 +43,14 @@ namespace logReader.UI
                 description.Tag = "muted";
                 header.Controls.Add(description);
                 var tooltip = new ToolTip();
-                tooltip.SetToolTip(description, description.Text);
+                tooltip.SetToolTip(description, copyPath == null ? description.Text : copyPath + "\nДвойной щелчок копирует полный путь");
                 description.DoubleClick += (_, _) =>
                 {
                     if (description.Text.Length == 0) return;
-                    try { Clipboard.SetText(description.Text); }
+                    try { Clipboard.SetText(copyPath ?? description.Text); }
                     catch (System.Runtime.InteropServices.ExternalException) { System.Media.SystemSounds.Beep.Play(); }
                 };
-                description.TextChanged += (_, _) => tooltip.SetToolTip(description, description.Text);
+                description.TextChanged += (_, _) => tooltip.SetToolTip(description, copyPath == null ? description.Text : copyPath + "\nДвойной щелчок копирует полный путь");
                 owner.Disposed += (_, _) => tooltip.Dispose();
             }
             return header;
@@ -60,7 +60,7 @@ namespace logReader.UI
         {
             var bar = new FlowLayoutPanel
             {
-                Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(24, 12, 24, 10),
+                Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = Design.DialogInsets,
                 WrapContents = true, Tag = "background"
             };
             foreach (var control in controls)
@@ -68,9 +68,9 @@ namespace logReader.UI
                 if (control is Button button)
                 {
                     button.AutoSize = true;
-                    button.MinimumSize = new Size(90, 32);
+                    button.MinimumSize = new Size(90, Design.ActionHeight);
                     button.Padding = new Padding(10, 3, 10, 3);
-                    button.Margin = new Padding(0, 0, 8, 0);
+                    button.Margin = Design.ActionMargin;
                 }
                 bar.Controls.Add(control);
             }
@@ -79,9 +79,9 @@ namespace logReader.UI
 
         public static Panel Footer(Button primary, string note)
         {
-            var footer = new Panel { Dock = DockStyle.Bottom, Height = 68, Padding = new Padding(24, 16, 24, 16), Tag = "background" };
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = 68, Padding = new Padding(Design.SectionGap, Design.GroupGap, Design.SectionGap, Design.GroupGap), Tag = "background" };
             primary.AutoSize = true;
-            primary.MinimumSize = new Size(180, 34);
+            primary.MinimumSize = new Size(180, Design.ActionHeight);
             primary.Dock = DockStyle.Right;
             primary.Tag = "primary";
             footer.Controls.Add(primary);
@@ -94,7 +94,7 @@ namespace logReader.UI
         public static Panel Section(string title, Control content, bool compact = false)
         {
             var card = new Panel { Dock = DockStyle.Fill, Padding = new Padding(compact ? 14 : 18), Tag = "surface", Margin = new Padding(0, 0, 12, 14) };
-            var titleFont = new Font("Segoe UI", 11, FontStyle.Bold);
+            var titleFont = Design.TitleFont(Design.SectionTitle);
             card.Disposed += (_, _) => titleFont.Dispose();
             var heading = new Label { Text = title, Font = titleFont, Dock = DockStyle.Top, Height = compact ? 32 : 36 };
             content.Dock = DockStyle.Fill;
@@ -150,7 +150,7 @@ namespace logReader.UI
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             Padding = new Point(18, 8);
-            _transition = new Motion(this, Invalidate);
+            _transition = new Motion(this, Invalidate, MotionCurve.Symmetric);
             HandleCreated += (_, _) => _transition.Move(1, 0);
             SelectedIndexChanged += (_, _) =>
             {
@@ -181,7 +181,7 @@ namespace logReader.UI
             }
             if (SelectedIndex >= 0 && !_indicator.IsEmpty)
             {
-                using var line = new Pen(ThemeManager.Current.Accent, LogicalToDeviceUnits(3));
+                using var line = new Pen(ThemeManager.Current.ActiveTab, LogicalToDeviceUnits(3));
                 e.Graphics.DrawLine(line, _indicator.Left + 6, _indicator.Bottom - 2, _indicator.Right - 6, _indicator.Bottom - 2);
             }
         }

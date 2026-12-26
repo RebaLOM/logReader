@@ -11,6 +11,199 @@ public sealed class DtcUiCollection;
 [Collection("DTC UI")]
 public sealed class Loger2DtcLayoutTests
 {
+    [Fact]
+    public void Curves_have_stable_endpoints_and_never_overshoot()
+    {
+        foreach (var curve in Enum.GetValues<MotionCurve>())
+        {
+            Assert.Equal(0f, Motion.Evaluate(curve, 0));
+            float previous = 0;
+            for (int i = 1; i <= 100; i++)
+            {
+                float value = Motion.Evaluate(curve, i / 100f);
+                Assert.InRange(value, previous, 1f);
+                previous = value;
+            }
+            Assert.Equal(1f, previous);
+        }
+    }
+
+    [Fact]
+    public void Output_probe_detects_lock_and_never_creates_or_overwrites_a_file()
+    {
+        var dir = Directory.CreateTempSubdirectory("loger-destination-");
+        try
+        {
+            string path = Path.Combine(dir.FullName, "result.csv");
+            string? Probe() => MainForm.CheckDestination(path, false, OutputFormat.Csv);
+            Assert.Null(Probe());
+            Assert.False(File.Exists(path));
+            File.WriteAllText(path, "preserve");
+            using (var locked = File.OpenRead(path)) Assert.NotNull(Probe());
+            Assert.Null(Probe());
+            Assert.Equal("preserve", File.ReadAllText(path));
+            Assert.NotNull(MainForm.CheckDestination(path, false, OutputFormat.Csv, path));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public void Can_hover_includes_the_signal_and_preview_follows_the_mouse() => Run(() =>
+    {
+        using var form = new Form { ShowInTaskbar = false };
+        var grid = new CanPayloadGridControl { Mode = CanPayloadGridMode.Edit,
+            Overlays = [new SignalOverlay("Test", 0, 4, true, Color.Blue)] };
+        form.Controls.Add(grid);
+        form.Show();
+        MouseEventArgs At(int col)
+        {
+            var cell = (Rectangle)Invoke(grid, "CellRect", 0, col)!;
+            return new(MouseButtons.Left, 1, cell.X + 4, cell.Y + 4, 0);
+        }
+        Invoke(grid, "OnMouseMove", At(7));
+        Assert.Equal(4, Field<HashSet<int>>(grid, "_hoveredBits").Count);
+        Assert.Contains("Test", grid.AccessibleDescription);
+        Invoke(grid, "OnMouseDown", At(7));
+        Invoke(grid, "OnMouseMove", At(3));
+        Assert.Contains("бит: 5", grid.AccessibleDescription);
+        Invoke(grid, "OnMouseUp", At(3));
+        Assert.Equal(5, grid.SelectionLength);
+    });
+
+    [Fact]
+    public void Immediate_start_shares_the_pending_read_and_cancel_does_not_export() => Run(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("loger-pending-");
+        var previous = SynchronizationContext.Current;
+        try
+        {
+            string dbc = Path.Combine(dir.FullName, "signal.dbc");
+            string trc = Path.Combine(dir.FullName, "source.trc");
+            string csv = Path.Combine(dir.FullName, "output.csv");
+            File.WriteAllText(dbc, "BO_ 2365521928 A: 8 X\n SG_ A1 : 0|8@1+ (1,0) [0|255] \"\" X\n");
+            File.WriteAllText(trc, "     1)         5.0  Rx     0CFF0008  8  01 00 00 00 00 00 00 00\n");
+            using var form = new MainForm { ShowInTaskbar = false };
+            form.Show();
+            using var dispatcher = new WindowsFormsSynchronizationContext();
+            SynchronizationContext.SetSynchronizationContext(dispatcher);
+            Field<TextBox>(form, "textBoxCanLog").Text = trc;
+            Field<TextBox>(form, "textBoxOutput").Text = csv;
+            Field<TextBox>(form, "textBoxDevices").Text = dbc;
+            var read = Field<Task>(form, "_descriptionRead");
+            Field<Button>(form, "buttonProcess").PerformClick();
+            Assert.Same(read, Field<Task>(form, "_descriptionRead"));
+            Assert.True(Field<Button>(form, "buttonCancel").Visible);
+            Field<Button>(form, "buttonCancel").PerformClick();
+            Until(() => read.IsCompleted && Field<Button>(form, "buttonProcess").Enabled);
+            Assert.False(File.Exists(csv));
+            File.AppendAllText(dbc, "\n");
+            Invoke(form, "CheckChangedDescription");
+            Until(() => Field<bool>(form, "_descriptionChanged"));
+            Assert.DoesNotContain("Готов к обработке", Field<Label>(form, "_workspaceState").Text);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); dir.Delete(true); }
+    });
+
+    [Fact]
+    public void Large_dtc_search_preserves_code_details_and_reset() => Run(() =>
+    {
+        var summaries = Enumerable.Range(1, 20000)
+            .Select(i => new DtcSummary("fixture.trc", new DtcCode(i, 1), "1", "2", 1, "Активен")).ToArray();
+        var episodes = summaries.Select(s => new DtcEpisode(s.SourceFile, s.Code, "1", "2", null, "")).ToArray();
+        var data = new DtcAnalysisResult([], episodes, summaries, []);
+        using var form = new DtcDiagnosticsForm("fixture.trc", analyze: (_, _, _) => data) { ShowInTaskbar = false };
+        form.Show();
+        Until(() => Field<DtcAnalysisResult?>(form, "_result") != null);
+        var search = Field<TextBox>(form, "_search");
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        search.Text = "19999";
+        Until(() => Field<DataGridView>(form, "_summaryGrid").RowCount == 1);
+        Assert.Equal(19999, Assert.Single(Field<DtcEpisode[]>(form, "_episodes")).Code.Spn);
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(3), $"DTC search took {timer.Elapsed}");
+        search.Clear();
+        Assert.Equal(20000, Field<DataGridView>(form, "_summaryGrid").RowCount);
+    });
+
+    [Fact]
+    public void Large_editor_maps_filtered_virtual_rows_to_the_correct_source() => Run(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("loger-virtual-");
+        try
+        {
+            string dbc = Path.Combine(dir.FullName, "large.dbc");
+            File.WriteAllLines(dbc, Enumerable.Range(1, 5000).Select(i =>
+                $"BO_ {2365521928L+i} MSG{i:D5}: 8 X\n SG_ A{i} : 0|8@1+ (1,0) [0|255] \"\" X"));
+            using var form = new DevicesEditorForm(dbc) { ShowInTaskbar = false };
+            form.Show();
+            var grid = Field<DataGridView>(form, "_grid");
+            Assert.Equal(5000, grid.RowCount);
+            Assert.True(grid.VirtualMode);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            Field<TextBox>(form, "_txtSearch").Text = "MSG04321";
+            Until(() => grid.RowCount == 1);
+            Assert.Equal("MSG04321", grid[0, 0].Value);
+            Assert.Equal(4320, Invoke(form, "SelectedIndex"));
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(3), $"Editor search took {timer.Elapsed}");
+        }
+        finally { dir.Delete(true); }
+    });
+
+    [Fact]
+    public void Readiness_excludes_empty_folders_and_unsupported_input() => Run(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory("loger-preview-");
+        try
+        {
+            using var form = new MainForm { ShowInTaskbar = false };
+            form.Show();
+            var source = Field<TextBox>(form, "textBoxCanLog");
+            source.Text = dir.FullName;
+            Until(() => !Field<bool>(form, "_probing"));
+            Assert.Contains("нет подходящих", Field<Label>(form, "_readinessSource").Text);
+            string csv = Path.Combine(dir.FullName, "output.csv");
+            File.WriteAllText(csv, "export,not a log");
+            source.Text = csv;
+            Until(() => !Field<bool>(form, "_probing"));
+            Assert.Contains("не распознан", Field<Label>(form, "_readinessSource").Text);
+        }
+        finally { dir.Delete(true); }
+    });
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.25f)]
+    [InlineData(1.5f)]
+    [InlineData(1.75f)]
+    [InlineData(2f)]
+    public void Scaled_dialog_actions_remain_separate_and_keyboard_reachable(float scale) => Run(() =>
+    {
+        foreach (var form in new Form[] {
+            new DbcSignalEditForm(null, 8), new DeviceFieldRowEditForm(null, 8, 0),
+            new FormatConversionDialog([new("trc_to_asc", "TRC → ASC", ".trc", ".asc")], "fixture.trc", _ => { }),
+            new FileKindPromptForm() })
+        {
+            using (form)
+            {
+                form.ShowInTaskbar = false;
+                form.Show();
+                form.Scale(new SizeF(scale, scale));
+                Layout(form);
+                var cancel = Assert.IsType<Button>(form.CancelButton);
+                AssertVisibleBounds(cancel);
+                Assert.True(cancel.CanSelect);
+                if (form.AcceptButton is Button accept)
+                {
+                    AssertVisibleBounds(accept);
+                    Assert.False(accept.RectangleToScreen(accept.ClientRectangle)
+                        .IntersectsWith(cancel.RectangleToScreen(cancel.ClientRectangle)));
+                }
+                Assert.True(form.SelectNextControl(null, true, true, true, true));
+                Assert.True(form.SelectNextControl(null, false, true, true, true));
+                form.Close();
+            }
+        }
+    });
+
     [Theory]
     [InlineData(1024, 720)]
     [InlineData(1280, 720)]
@@ -509,7 +702,7 @@ public sealed class Loger2DtcLayoutTests
             Layout(form);
             var controls = new List<Control>
             {
-                Field<ComboBox>(form, "_comboOutputFormat"), Field<ComboBox>(form, "_comboBatchMode"),
+                Field<OutputFormatPicker>(form, "_formatPicker"), Field<ComboBox>(form, "_comboBatchMode"),
                 Field<CheckBox>(form, "_chkIncludeDeviceIdRow"), Field<ComboBox>(form, "_comboDtcInclusion"),
                 Field<CheckBox>(form, "_chkSignalDescriptions"), Field<CheckBox>(form, "_chkWorktableDate"),
                 Field<NumericUpDown>(form, "_numDtcTimeout"), Field<CheckedListBox>(form, "_formatsList"),

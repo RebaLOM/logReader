@@ -15,7 +15,7 @@ namespace logReader.UI
             MessageBoxButtons buttons, MessageBoxIcon icon, bool delete)
         {
             text = text.ReplaceLineEndings(Environment.NewLine);
-            using var messageFont = new Font("Segoe UI", 9F);
+            using var messageFont = new Font(Design.Face, Design.ControlSize);
             using var iconBitmap = icon switch
             {
                 MessageBoxIcon.None => null,
@@ -94,6 +94,16 @@ namespace logReader.UI
                 }
                 if (result == DialogResult.Cancel || buttons == MessageBoxButtons.OK)
                     dialog.CancelButton = button;
+            }
+            if (icon == MessageBoxIcon.Error && buttons == MessageBoxButtons.OK)
+            {
+                var copy = new Button { Text = "Скопировать", AutoSize = true, MinimumSize = new Size(108, 32) };
+                copy.Click += (_, _) =>
+                {
+                    try { Clipboard.SetText(text); copy.Text = "Скопировано"; }
+                    catch (System.Runtime.InteropServices.ExternalException) { copy.Text = "Буфер занят"; }
+                };
+                actions.Controls.Add(copy);
             }
             dialog.Controls.Add(body);
             dialog.Controls.Add(actions);

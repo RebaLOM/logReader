@@ -47,6 +47,7 @@ namespace logReader.UI
         private List<SignalOverlay> _overlays = new();
         private readonly ToolTip _tip = new();
         private int _cursorBit = -1;
+        private readonly HashSet<int> _hoveredBits = [];
         private int? _keyboardAnchor;
         private readonly Motion _hover;
         private int? _dragAnchorBit;
@@ -158,6 +159,8 @@ namespace logReader.UI
             set
             {
                 _overlays = value?.ToList() ?? new List<SignalOverlay>();
+                _hoveredBits.Clear();
+                _cursorBit = -1;
                 UpdatePreferredSize();
                 Invalidate();
             }
@@ -311,7 +314,8 @@ namespace logReader.UI
                     if (overlapCount[global] > 1)
                         fill = Blend(ConflictColor, fill, 0.45f);
 
-                    if (global == _cursorBit) fill = UiPaint.Blend(fill, ThemeManager.Current.Accent, .42f * _hover.Value);
+                    if (_hoveredBits.Contains(global))
+                        fill = UiPaint.Blend(fill, ThemeManager.Current.Accent, (global == _cursorBit ? .6f : .32f) * _hover.Value);
                     using var brush = new SolidBrush(fill);
                     g.FillRectangle(brush, rect);
                     g.DrawRectangle(gridPen, rect);
@@ -398,8 +402,9 @@ namespace logReader.UI
 
         private void InvalidateCursor()
         {
-            if (_cursorBit >= 0)
-                Invalidate(Rectangle.Inflate(CellRect(_cursorBit / 8, 7 - _cursorBit % 8), 2, 2));
+            foreach (int bit in _hoveredBits)
+                Invalidate(Rectangle.Inflate(CellRect(bit / 8, 7 - bit % 8), 2, 2));
+            if (_cursorBit < 0) _hoveredBits.Clear();
         }
 
         private void CursorAt(int bit, bool keyboard)
@@ -409,9 +414,19 @@ namespace logReader.UI
             InvalidateCursor();
             _cursorBit = bit;
             var owners = new SignalOverlay?[_dlc * 8];
-            BuildOwnership(owners, new int[owners.Length], owners.Length);
-            string info = $"Байт {bit / 8}, бит {bit % 8}  ·  {(_littleEndian ? "Intel" : "Motorola")}";
-            if (owners[bit] is { } signal) info += $"  ·  {signal.Name} ({signal.Length} бит)";
+            var overlaps = new int[owners.Length];
+            BuildOwnership(owners, overlaps, owners.Length);
+            _hoveredBits.Clear();
+            _hoveredBits.Add(bit);
+            bool intel = owners[bit]?.IsLittleEndian ?? _littleEndian;
+            string info = $"Байт {bit / 8}, бит {bit % 8}  ·  {(intel ? "Intel" : "Motorola")}";
+            if (owners[bit] is { } signal)
+            {
+                info += $"  ·  {signal.Name} ({signal.Length} бит)";
+                _hoveredBits.UnionWith(BitMath.EnumerateSignalBits(signal.StartBit, signal.Length, intel)
+                    .Where(b => (uint)b < owners.Length));
+            }
+            if (overlaps[bit] > 1) info += $"  ·  Пересечение сигналов: {overlaps[bit]}";
             AccessibleDescription = info;
             _tip.SetToolTip(this, info);
             _hover.Move(0, 0);
@@ -481,9 +496,8 @@ namespace logReader.UI
             if (_mode != CanPayloadGridMode.Edit) return;
             if (!TryHitTest(e.Location, out int bit)) return;
             _dragAnchorBit = bit;
-            _dragHoverBit = bit;
             Capture = true;
-            Invalidate();
+            PreviewRange(bit);
         }
 
         private void HandleViewModeClick(Point location)
@@ -508,12 +522,40 @@ namespace logReader.UI
             base.OnMouseMove(e);
             if (!TryHitTest(e.Location, out int bit))
             {
-                if (!Focused && _cursorBit != -1) { InvalidateCursor(); _cursorBit = -1; _tip.SetToolTip(this, null); }
+                if (!Focused && _cursorBit != -1) { _cursorBit = -1; InvalidateCursor(); _tip.SetToolTip(this, null); }
                 return;
             }
             if (_dragAnchorBit == null) { CursorAt(bit, false); return; }
             if (_dragHoverBit == bit) return;
-            _dragHoverBit = bit;
+            PreviewRange(bit);
+        }
+
+        private void PreviewRange(int target)
+        {
+            if (_dragAnchorBit is not int anchor) return;
+            if (_dragHoverBit is int last && TryPreviewBits(anchor, last, _dlc * 8, out var previous))
+                InvalidateRange(previous);
+            _dragHoverBit = target;
+            bool valid = TryPreviewBits(anchor, target, _dlc * 8, out var bits);
+            InvalidateRange(bits);
+            AccessibleDescription = valid
+                ? $"Выделено бит: {bits.Count}  ·  {(_littleEndian ? "Intel" : "Motorola")}" : "Недопустимый диапазон";
+            _tip.SetToolTip(this, AccessibleDescription);
+        }
+
+        private void InvalidateRange(IEnumerable<int> bits)
+        {
+            foreach (int bit in bits)
+                Invalidate(Rectangle.Inflate(CellRect(bit / 8, 7 - bit % 8), 2, 2));
+            int x = LabelColWidth + 8 * CellSize;
+            if (Width > x) Invalidate(new Rectangle(x, 0, Width - x, Height));
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (Capture || !_dragAnchorBit.HasValue) return;
+            _dragAnchorBit = _dragHoverBit = null;
             Invalidate();
         }
 
@@ -524,8 +566,9 @@ namespace logReader.UI
 
             Capture = false;
             if (TryHitTest(e.Location, out int target)) CommitRange(anchor, target);
-            _dragAnchorBit = null;
-            _dragHoverBit = null;
+            _dragAnchorBit = _dragHoverBit = null;
+            _cursorBit = -1;
+            if (TryHitTest(e.Location, out int end)) CursorAt(end, false);
             Invalidate();
         }
 

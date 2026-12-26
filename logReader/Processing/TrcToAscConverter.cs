@@ -13,7 +13,7 @@ namespace logReader.Processing
                 DateTime? startTime = TrcLogParser.ParseStartTime(trcPath, encoding);
                 DateTime headerTime = startTime ?? DateTime.Today;
                 if (!startTime.HasValue)
-                    context.Log("Предупреждение: не найдено стартовое время (Start time). Заголовок ASC — с сегодняшней датой.");
+                    context.Warn("Предупреждение: не найдено стартовое время (Start time). Заголовок ASC — с сегодняшней датой.");
 
                 int frameCount = 0;
                 SafeFileWriter.Write(ascPath, tmp =>

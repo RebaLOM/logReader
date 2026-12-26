@@ -2,7 +2,7 @@ namespace logReader.UI
 {
     internal sealed class SaveOptionsForm : Form
     {
-        private readonly ComboBox _comboOutputFormat;
+        private readonly OutputFormatPicker _formatPicker;
         private readonly ComboBox _comboBatchMode;
         private readonly CheckedListBox _formatsList;
         private readonly Label _formatsHint;
@@ -56,9 +56,8 @@ namespace logReader.UI
             ClientSize = new Size(1000, 940);
             MinimumSize = new Size(780, 560);
 
-            _comboOutputFormat = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
-            _comboOutputFormat.Items.AddRange(new object[] { "XLSX", "CSV", "CSV ДСТ Коннект" });
-            _comboOutputFormat.SelectedIndexChanged += (_, _) => UpdateDstPanelVisibility();
+            _formatPicker = new OutputFormatPicker();
+            _formatPicker.SelectedIndexChanged += (_, _) => UpdateDstPanelVisibility();
             _chkIncludeDeviceIdRow = new CheckBox
             {
                 Text = "Строка CAN ID над именами параметров", AutoSize = true,
@@ -78,7 +77,7 @@ namespace logReader.UI
             formatContent.Controls.Add(_chkWorktableDate);
             formatContent.Controls.Add(_chkSignalDescriptions);
             formatContent.Controls.Add(_chkIncludeDeviceIdRow);
-            formatContent.Controls.Add(_comboOutputFormat);
+            formatContent.Controls.Add(_formatPicker);
 
             _comboBatchMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
             _comboBatchMode.Items.AddRange(new object[]
@@ -98,8 +97,8 @@ namespace logReader.UI
             var topCards = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Tag = "background" };
             topCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             topCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            topCards.Controls.Add(DialogLayout.Section("Формат результата", formatContent), 0, 0);
-            topCards.Controls.Add(DialogLayout.Section("Пакетная обработка", batchContent), 1, 0);
+            topCards.Controls.Add(DialogLayout.Section("Формат результата", formatContent, compact: true), 0, 0);
+            topCards.Controls.Add(DialogLayout.Section("Пакетная обработка", batchContent, compact: true), 1, 0);
 
             _numBlockPeriod = new NumericUpDown
             {
@@ -207,17 +206,17 @@ namespace logReader.UI
             body.Controls.Add(dtcSection, 0, 2);
             body.Controls.Add(DialogLayout.Section("Форматы в папке", formatsContent, compact: true), 0, 3);
 
-            var buttonOk = new Button { Text = "Применить параметры", DialogResult = DialogResult.OK, Tag = "primary", AutoSize = true, MinimumSize = new Size(170, 34) };
+            var buttonOk = new Button { Text = "Применить параметры", DialogResult = DialogResult.OK, Tag = "primary", AutoSize = true, MinimumSize = new Size(170, Design.ActionHeight) };
             buttonOk.Click += buttonOk_Click;
             _formatsList.ItemCheck += (_, _) =>
             {
                 if (IsHandleCreated) BeginInvoke(() => UpdateOkEnabledState(buttonOk));
             };
-            var buttonCancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(100, 34) };
+            var buttonCancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(100, Design.ActionHeight) };
             var footer = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom, Height = 68, FlowDirection = FlowDirection.RightToLeft,
-                Padding = new Padding(24, 16, 24, 16), WrapContents = false, Tag = "background"
+                Padding = new Padding(Design.SectionGap, Design.GroupGap, Design.SectionGap, Design.GroupGap), WrapContents = false, Tag = "background"
             };
             footer.Controls.Add(buttonOk);
             footer.Controls.Add(buttonCancel);
@@ -225,16 +224,25 @@ namespace logReader.UI
                 Margin = new Padding(0, 10, 18, 0), MaximumSize = new Size(350, 0) };
             void UpdatePreview()
             {
-                string kind = _comboOutputFormat.SelectedIndex switch
+                string kind = _formatPicker.SelectedIndex switch
                 {
                     0 => "Книга Excel", 1 => "Таблица CSV", _ => "CSV для ДСТ Коннект"
                 };
-                summary.Text = kind + (_comboBatchMode.SelectedIndex switch
+                bool dst = _formatPicker.SelectedIndex == 2;
+                batchHint.Text = dst
+                    ? "Для ДСТ Коннект каждый TRC сохраняется отдельно, в том числе при объединении или разбивке по датам."
+                    : _comboBatchMode.SelectedIndex switch
+                    {
+                        1 => "Логи одного формата объединяются. CSV и TRC сохраняются раздельно.",
+                        2 => "Для TRC используется дата внутри лога. При переходе через полночь начинается новый файл.",
+                        _ => "Для каждого исходного файла создаётся отдельный результат. Для папки выберите форматы ниже."
+                    };
+                summary.Text = dst ? kind + "  ·  TRC по отдельности" : kind + (_comboBatchMode.SelectedIndex switch
                 {
                     1 => "  ·  объединение", 2 => "  ·  TRC по датам", _ => "  ·  отдельно для каждого лога"
                 });
             }
-            _comboOutputFormat.SelectedIndexChanged += (_, _) => UpdatePreview();
+            _formatPicker.SelectedIndexChanged += (_, _) => UpdatePreview();
             _comboBatchMode.SelectedIndexChanged += (_, _) => UpdatePreview();
             footer.Controls.Add(summary);
             var scroll = new Panel { Name = "saveOptionsScroll", Dock = DockStyle.Fill, AutoScroll = true, Tag = "background" };
@@ -246,7 +254,7 @@ namespace logReader.UI
                 layingOutBody = true;
                 try
                 {
-                    body.RowStyles[1].Height = _comboOutputFormat.SelectedIndex == 2
+                    body.RowStyles[1].Height = _formatPicker.SelectedIndex == 2
                         ? LogicalToDeviceUnits(140) : LogicalToDeviceUnits(90);
                     int height = body.Padding.Vertical + (int)Math.Ceiling(body.RowStyles.Cast<RowStyle>().Sum(row => row.Height));
                     // Let the scroll panel move this fixed-size child. AutoSize
@@ -258,13 +266,13 @@ namespace logReader.UI
                 }
                 finally { layingOutBody = false; }
             };
-            _comboOutputFormat.SelectedIndexChanged += (_, _) => scroll.PerformLayout();
+            _formatPicker.SelectedIndexChanged += (_, _) => scroll.PerformLayout();
             Controls.Add(scroll);
             Controls.Add(DialogLayout.Header(this, "Экспорт / Настройки", "Параметры результата"));
             Controls.Add(footer);
             AcceptButton = buttonOk;
             CancelButton = buttonCancel;
-            _comboOutputFormat.SelectedIndex = currentFormat switch
+            _formatPicker.SelectedIndex = currentFormat switch
             {
                 OutputFormat.Csv => 1,
                 OutputFormat.CsvDstConnect => 2,
@@ -283,11 +291,29 @@ namespace logReader.UI
             UpdateOkEnabledState(buttonOk);
             UiScaling.Apply(this);
             ThemeManager.Attach(this);
+            foreach (Control group in new Control[] { _dstPanel, _matrixPeriodPanel })
+            {
+                var reveals = Captions(group).Select(label => UiPaint.Reveal(label, 160)).ToArray();
+                group.VisibleChanged += (_, _) =>
+                {
+                    if (group.Visible && _formatPicker.ContainsFocus)
+                        foreach (var reveal in reveals) reveal();
+                };
+            }
+
+            static IEnumerable<Label> Captions(Control group)
+            {
+                foreach (Control child in group.Controls)
+                {
+                    if (child is Label label) yield return label;
+                    else foreach (var nested in Captions(child)) yield return nested;
+                }
+            }
         }
 
         private void UpdateDstPanelVisibility()
         {
-            bool dstFormat = _comboOutputFormat.SelectedIndex == 2;
+            bool dstFormat = _formatPicker.SelectedIndex == 2;
             _dstPanel.Visible = dstFormat;
             _chkWorktableDate.Enabled = !dstFormat;
             _matrixPeriodPanel.Visible = !dstFormat;
@@ -495,7 +521,7 @@ namespace logReader.UI
 
         private void buttonOk_Click(object? sender, EventArgs e)
         {
-            SelectedOutputFormat = _comboOutputFormat.SelectedIndex switch
+            SelectedOutputFormat = _formatPicker.SelectedIndex switch
             {
                 1 => OutputFormat.Csv,
                 2 => OutputFormat.CsvDstConnect,

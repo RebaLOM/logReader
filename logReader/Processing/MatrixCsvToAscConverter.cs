@@ -32,7 +32,7 @@ namespace logReader.Processing
                     Span<int> msgBytes = stackalloc int[8];
 
                     var rows = MatrixCsvTiming.ReadRows(MatrixCsvLogParser.ReadDataLines(lines, header), period,
-                        message => context.Log("Предупреждение: " + message), context.CancellationToken);
+                        message => context.Warn("Предупреждение: " + message), context.CancellationToken);
                     foreach (var row in rows)
                     {
                         string[] parts = row.Line.Split(';');
@@ -74,9 +74,9 @@ namespace logReader.Processing
                 }, cancellationToken: context.CancellationToken);
 
                 if (!hasData)
-                    context.Log("Предупреждение: в CSV нет строк данных. Создан пустой ASC.");
+                    context.Warn("Предупреждение: в CSV нет строк данных. Создан пустой ASC.");
                 if (skippedCells > 0)
-                    context.Log($"Предупреждение: пропущено ячеек с невалидным hex: {skippedCells}.");
+                    context.Warn($"Предупреждение: пропущено ячеек с невалидным hex: {skippedCells}.");
 
                 context.Log($"Конвертация завершена. Записано кадров: {frameCount:N0}.");
                 return ProcessingResult.Ok(ascPath, frameCount);

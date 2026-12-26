@@ -73,7 +73,7 @@ namespace logReader.UI
         {
             if (_fontsReady) return;
 
-            using var baseFont = new Font(host.Font.FontFamily, Math.Max(10f, host.Font.Size));
+            using var baseFont = new Font(host.Font.FontFamily, Math.Max(Design.BodySize, host.Font.Size));
             _bodyFont = new Font(baseFont.FontFamily, baseFont.Size);
             _boldFont = new Font(baseFont, FontStyle.Bold);
             _heading1Font = new Font(baseFont.FontFamily, baseFont.Size + 4f, FontStyle.Bold);

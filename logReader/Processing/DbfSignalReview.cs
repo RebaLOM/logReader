@@ -59,13 +59,13 @@ internal sealed class DbfSignalReview
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
             {
-                context.Log($"Предупреждение: проверка DBF для «{Path.GetFileName(path)}» не завершена. {ex.Message}");
+                context.Warn($"Предупреждение: проверка DBF для «{Path.GetFileName(path)}» не завершена. {ex.Message}");
             }
         }
 
         var findings = all.Select(t => t.Finding).OfType<DbfTypeFinding>().OrderByDescending(f => f.Jumps).ToArray();
         foreach (var item in findings)
-            context.Log($"Возможная ошибка в DBF «{Path.GetFileName(dbfPath)}» · {item.Details}");
+            context.Warn($"Возможная ошибка в DBF «{Path.GetFileName(dbfPath)}» · {item.Details}");
         return new(db, findings);
     }
 

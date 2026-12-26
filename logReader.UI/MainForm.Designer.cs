@@ -16,7 +16,7 @@ namespace logReader.UI
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            Font = WorkspaceFont(9F);
+            Font = WorkspaceFont(Design.ControlSize);
             ClientSize = new Size(1240, 960);
             MinimumSize = new Size(1040, 740);
             StartPosition = FormStartPosition.CenterScreen;
@@ -79,7 +79,7 @@ namespace logReader.UI
             {
                 Name = "textBoxLog", Multiline = true, ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill,
-                BorderStyle = BorderStyle.None, Font = WorkspaceFont(9F, FontStyle.Regular, "Consolas"),
+                BorderStyle = BorderStyle.None, Font = WorkspaceFont(Design.ControlSize, FontStyle.Regular, Design.Mono),
                 AccessibleName = "Журнал операций", WordWrap = true
             };
             contentSplit = new Panel

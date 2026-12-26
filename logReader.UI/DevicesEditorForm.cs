@@ -69,7 +69,7 @@ namespace logReader.UI
 
         private void BuildLayout()
         {
-            _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {_path}";
+            _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {Path.GetFileName(Path.GetDirectoryName(_path))}";
             _grid.Dock = DockStyle.Fill;
             _grid.AllowUserToAddRows = false;
             _grid.AllowUserToDeleteRows = false;
@@ -79,6 +79,12 @@ namespace logReader.UI
             _grid.MultiSelect = false;
             _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             _grid.ReadOnly = true;
+            _grid.VirtualMode = true;
+            _grid.CellValueNeeded += (_, e) =>
+            {
+                if ((uint)e.RowIndex < _visibleRows.Count)
+                    e.Value = _visibleRows[e.RowIndex].Cells[e.ColumnIndex];
+            };
             _grid.RowTemplate.Height = 30;
             _grid.ColumnHeadersHeight = 32;
             _grid.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) EditSelected(); };
@@ -89,7 +95,7 @@ namespace logReader.UI
             _grid.Columns.Add("Count", "Сигналов");
             MessageEditFormHelpers.MakeGridColumnsNotSortable(_grid);
             MessageEditFormHelpers.ApplyDevicesListColumnWeights(_grid);
-            var gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 0, 24, 0), Tag = "background" };
+            var gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(Design.SectionGap, 0, Design.SectionGap, 0), Tag = "background" };
             gridHost.Controls.Add(_grid);
 
             _btnAdd.Text = "Добавить посылку";
@@ -117,7 +123,7 @@ namespace logReader.UI
                 _txtSearch.Focus();
             };
             Controls.Add(DialogLayout.Actions(_btnAdd, _btnEdit, _btnDelete, clear));
-            Controls.Add(DialogLayout.Header(this, $"Конфигурация / {type}", "Посылки и сигналы", _lblInfo));
+            Controls.Add(DialogLayout.Header(this, $"Конфигурация / {type}", "Посылки и сигналы", _lblInfo, _path));
             Controls.Add(DialogLayout.Footer(_btnSave, "Правки сохраняются в исходный файл."));
         }
 
@@ -203,7 +209,7 @@ namespace logReader.UI
                 RefreshGrid();
 
                 if (UsesDbcModel && _dbcDatabase.PreservedLineCount > 0)
-                    _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {_path}   (прочие строки файла — {_dbcDatabase.PreservedLineCount} — сохраняются без изменений)";
+                    _lblInfo.Text = $"{Path.GetFileName(_path)}   ·   {Path.GetFileName(Path.GetDirectoryName(_path))}   (прочие строки файла — {_dbcDatabase.PreservedLineCount} — сохраняются без изменений)";
             }
             catch (Exception ex)
             {
@@ -213,14 +219,18 @@ namespace logReader.UI
             }
         }
 
+        private readonly List<(int Source, string[] Cells)> _visibleRows = [];
+
         private void RefreshGrid()
         {
             int previous = SelectedIndex();
-            _grid.Rows.Clear();
+            _visibleRows.Clear();
             string query = _txtSearch.Text.Trim();
 
             if (!TryGetMessageFilters(out int? dlcMin, out int? dlcMax, out int? sigMin, out int? sigMax))
             {
+                _grid.RowCount = 0;
+                _btnEdit.Enabled = _btnDelete.Enabled = false;
                 _lblFilterStatus.Text = "Фильтр: неверное число в DLC или «Сигналов»";
                 return;
             }
@@ -242,13 +252,12 @@ namespace logReader.UI
                         && !MessageEditFormHelpers.IdMatchesQuery(idHex, query))
                         continue;
 
-                    int rowIdx = _grid.Rows.Add(
+                    _visibleRows.Add((i, [
                         m.Name,
                         idHex,
                         m.IsExtended ? "Extended" : "Standard",
                         m.Dlc.ToString(CultureInfo.InvariantCulture),
-                        m.Signals.Count.ToString(CultureInfo.InvariantCulture));
-                    _grid.Rows[rowIdx].Tag = i;
+                        m.Signals.Count.ToString(CultureInfo.InvariantCulture)]));
                     shown++;
                 }
             }
@@ -267,17 +276,19 @@ namespace logReader.UI
                         && !MessageEditFormHelpers.IdMatchesQuery(d.DeviceId, query))
                         continue;
 
-                    int rowIdx = _grid.Rows.Add(
+                    _visibleRows.Add((i, [
                         displayName,
                         d.DeviceId,
                         d.Extended ? "Extended" : "Standard",
                         d.Dlc.ToString(CultureInfo.InvariantCulture),
-                        d.Rows.Count.ToString(CultureInfo.InvariantCulture));
-                    _grid.Rows[rowIdx].Tag = i;
+                        d.Rows.Count.ToString(CultureInfo.InvariantCulture)]));
                     shown++;
                 }
             }
 
+            if (_grid.RowCount - shown > 128) _grid.Rows.Clear();
+            _grid.RowCount = shown;
+            _grid.Invalidate();
             if (previous >= 0) SelectRowBySourceIndex(previous);
             _btnEdit.Enabled = _btnDelete.Enabled = shown > 0;
             _lblFilterStatus.Text = shown == 0 ? total == 0 ? "Добавьте первую посылку" : "Нет совпадений. Сбросьте фильтры." : shown == total
@@ -285,19 +296,13 @@ namespace logReader.UI
                 : $"Показано: {shown} из {total}";
         }
 
-        private int SelectedIndex() => MessageEditFormHelpers.SelectedSourceIndex(_grid);
+        private int SelectedIndex() => _grid.CurrentCell is { RowIndex: var index } && (uint)index < _visibleRows.Count
+            ? _visibleRows[index].Source : -1;
 
         private void SelectRowBySourceIndex(int sourceIndex)
         {
-            foreach (DataGridViewRow row in _grid.Rows)
-            {
-                if (row.Tag is int t && t == sourceIndex)
-                {
-                    row.Selected = true;
-                    _grid.CurrentCell = row.Cells[0];
-                    return;
-                }
-            }
+            int row = _visibleRows.FindIndex(item => item.Source == sourceIndex);
+            if (row >= 0) _grid.CurrentCell = _grid[0, row];
         }
 
         private void AddNew()

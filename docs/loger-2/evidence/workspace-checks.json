@@ -1,0 +1,236 @@
+{
+  "baseline": "988e45b",
+  "windows": {
+    "--extras-only-Dark": 5,
+    "--extras-only-Light": 5,
+    "--live-paint-only-Dark": 2,
+    "--live-paint-only-Light": 2,
+    "--resize-only-Dark": 3,
+    "--resize-only-Light": 3,
+    "audit-Dark": 52,
+    "audit-Light": 52,
+    "dialogs": 2,
+    "scrollbars": 33
+  },
+  "livePaint": {
+    "Light": {
+      "switches": [
+        73.6898,
+        39.1974,
+        37.4608,
+        39.224,
+        40.2305,
+        42.4346
+      ],
+      "paints": 42,
+      "mixed": 0,
+      "dragMs": [
+        20.2203,
+        29.2381,
+        24.3527,
+        19.553,
+        31.1246,
+        17.7337,
+        18.6835,
+        16.6719,
+        19.018
+      ],
+      "missing": 0
+    },
+    "Dark": {
+      "switches": [
+        78.58,
+        42.4314,
+        44.9917,
+        38.7185,
+        45.8058,
+        46.8213
+      ],
+      "paints": 42,
+      "mixed": 0,
+      "dragMs": [
+        23.536,
+        32.5951,
+        24.5031,
+        22.1936,
+        31.6899,
+        22.9047,
+        20.7617,
+        20.7416,
+        20.5828
+      ],
+      "missing": 0
+    },
+    "baselineDark": {
+      "paints": 51,
+      "mixed": 18,
+      "missing": 9
+    }
+  },
+  "resize": {
+    "Light": {
+      "pages": [
+        {
+          "nav": "navDecoder",
+          "samples": 210,
+          "missed": 0,
+          "stale": 0
+        },
+        {
+          "nav": "navSession",
+          "samples": 210,
+          "missed": 0,
+          "stale": 0
+        }
+      ],
+      "frames": 144,
+      "medianMs": 24.8103,
+      "p95Ms": 39.061
+    },
+    "Dark": {
+      "pages": [
+        {
+          "nav": "navDecoder",
+          "samples": 210,
+          "missed": 0,
+          "stale": 0
+        },
+        {
+          "nav": "navSession",
+          "samples": 210,
+          "missed": 0,
+          "stale": 0
+        }
+      ],
+      "frames": 144,
+      "medianMs": 25.9695,
+      "p95Ms": 32.0984
+    }
+  },
+  "stress": {
+    "baselineDark": {
+      "iterations": 12,
+      "frames": 50000,
+      "csvSha256": "871DB4E4B037EA16DA920BD3717BB918ED0C4AB1C9E7783BAB023DD3FCC4652D",
+      "idleCpuMs": 0,
+      "actionMs": {
+        "median": 21.58,
+        "p95": 27.77,
+        "max": 32.49
+      },
+      "startMs": {
+        "median": 33.68,
+        "p95": 53.55,
+        "max": 53.55
+      },
+      "themeMs": {
+        "median": 71.61,
+        "p95": 88.63,
+        "max": 88.63
+      },
+      "elapsedMs": {
+        "median": 186.23,
+        "p95": 388.02,
+        "max": 388.02
+      },
+      "first": {
+        "pass": 0,
+        "managed": 15295432,
+        "workingSet": 128716800,
+        "gdi": 66,
+        "user": 132
+      },
+      "last": {
+        "pass": 12,
+        "managed": 15324776,
+        "workingSet": 138481664,
+        "gdi": 66,
+        "user": 130
+      }
+    },
+    "dark": {
+      "iterations": 60,
+      "frames": 50000,
+      "csvSha256": "871DB4E4B037EA16DA920BD3717BB918ED0C4AB1C9E7783BAB023DD3FCC4652D",
+      "idleCpuMs": 109.375,
+      "actionMs": {
+        "median": 17.24,
+        "p95": 21.35,
+        "max": 36.49
+      },
+      "startMs": {
+        "median": 31.51,
+        "p95": 42.65,
+        "max": 48.71
+      },
+      "themeMs": {
+        "median": 40.53,
+        "p95": 60.05,
+        "max": 65.7
+      },
+      "elapsedMs": {
+        "median": 167.87,
+        "p95": 352.52,
+        "max": 374.51
+      },
+      "first": {
+        "pass": 0,
+        "managed": 15315360,
+        "workingSet": 128544768,
+        "gdi": 67,
+        "user": 135
+      },
+      "last": {
+        "pass": 60,
+        "managed": 15318968,
+        "workingSet": 128614400,
+        "gdi": 68,
+        "user": 133
+      }
+    }
+  },
+  "reducedMotionChecks": 52,
+  "exportCases": [
+    {
+      "name": "UI batch route Csv PerInputFile",
+      "status": "PASS"
+    },
+    {
+      "name": "UI batch route Csv MergeToSingleFile",
+      "status": "PASS"
+    },
+    {
+      "name": "UI batch route Csv SplitTrcByDate",
+      "status": "PASS"
+    },
+    {
+      "name": "UI batch route Xlsx PerInputFile",
+      "status": "PASS"
+    },
+    {
+      "name": "UI batch route Xlsx MergeToSingleFile",
+      "status": "PASS"
+    },
+    {
+      "name": "UI batch route Xlsx SplitTrcByDate",
+      "status": "PASS"
+    },
+    {
+      "name": "UI batch route CsvDstConnect PerInputFile",
+      "status": "PASS"
+    },
+    {
+      "name": "UI batch route CsvDstConnect MergeToSingleFile",
+      "status": "PASS"
+    },
+    {
+      "name": "UI batch route CsvDstConnect SplitTrcByDate",
+      "status": "PASS"
+    }
+  ],
+  "exportComparison": {
+    "comparedOutputs": 16,
+    "matchedEntries": 41,
+    "xlsxScope": "xl/*"
+  }
+}

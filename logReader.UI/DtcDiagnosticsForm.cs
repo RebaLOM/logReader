@@ -14,7 +14,34 @@ internal sealed class DtcDiagnosticsForm : Form
     private readonly TextBox _search;
     private readonly ComboBox _fileFilter;
     private readonly Label _status;
-    private readonly Label _counts;
+    private sealed class MetricsLabel : Label
+    {
+        internal string[] Values = [];
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Values.Length == 0 || SystemInformation.HighContrast || Values.Any(v =>
+                TextRenderer.MeasureText(v, Font).Width + LogicalToDeviceUnits(16) > Width / Values.Length))
+            {
+                base.OnPaint(e);
+                return;
+            }
+            var p = ThemeManager.Current;
+            using var brush = new SolidBrush(p.SurfaceAlt);
+            for (int i = 0; i < Values.Length; i++)
+            {
+                int width = Width / Values.Length;
+                var area = new Rectangle(i * width, 0, width - LogicalToDeviceUnits(6), Height);
+                using var shape = UiPaint.Rounded(area, LogicalToDeviceUnits(Design.FieldRadius));
+                e.Graphics.FillPath(brush, shape);
+                TextRenderer.DrawText(e.Graphics, Values[i], Font, area, p.Text,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            }
+        }
+    }
+
+    private readonly MetricsLabel _counts;
+    private readonly Dictionary<DtcCode, string> _codeSearch = [];
+    private readonly Dictionary<string, ILookup<DtcCode, DtcEpisode>> _episodesByCode = new(StringComparer.OrdinalIgnoreCase);
     private readonly LogerProgressBar _progress;
     private readonly DataGridView _summaryGrid;
     private readonly DataGridView _episodeGrid;
@@ -113,10 +140,10 @@ internal sealed class DtcDiagnosticsForm : Form
         _status = new Label { AutoSize = true, Text = "Готово к анализу", Margin = new Padding(8, 8, 3, 3) };
         actions.Controls.AddRange([_timeout, _analyzeButton, _cancelButton, _progress, _status]);
         layout.Controls.Add(actions, 0, 1);
-        _counts = new Label
+        _counts = new MetricsLabel
         {
-            Name = "dtcCounts",
-            Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(3, 6, 3, 6),
+            Name = "dtcCounts", Padding = new Padding(0, 4, 0, 4),
+            Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(3, 2, 3, 2),
             Text = "DTC1–DTC6 — позиции в списке. Пусто — свободно; Н/Д — неизвестно."
         };
         layout.Controls.Add(_counts, 0, 2);
@@ -138,7 +165,15 @@ internal sealed class DtcDiagnosticsForm : Form
         var reset = new Button { Text = "Сбросить", Name = "dtcReset", AutoSize = true };
         reset.Click += (_, _) => { _fileFilter.SelectedIndex = 0; _search.Clear(); _search.Focus(); };
         filters.Controls.Add(reset);
-        _search.TextChanged += (_, _) => ApplyFilter();
+        var searchDelay = new System.Windows.Forms.Timer { Interval = 90 };
+        Disposed += (_, _) => searchDelay.Dispose();
+        searchDelay.Tick += (_, _) => { searchDelay.Stop(); ApplyFilter(); };
+        _search.TextChanged += (_, _) =>
+        {
+            searchDelay.Stop();
+            if (_result?.Summaries.Count > 1000 && _search.TextLength > 0) searchDelay.Start();
+            else ApplyFilter();
+        };
         _fileFilter.SelectedIndexChanged += (_, _) => ApplyFilter();
         layout.Controls.Add(filters, 0, 3);
 
@@ -398,6 +433,8 @@ internal sealed class DtcDiagnosticsForm : Form
         _result = null;
         _byFile.Clear();
         _intervals.Clear();
+        _codeSearch.Clear();
+        _episodesByCode.Clear();
         _allSnapshots = [];
         _empty.Visible = false;
         _summaries = [];
@@ -408,6 +445,7 @@ internal sealed class DtcDiagnosticsForm : Form
         SetRowCount(_snapshotGrid, 0);
         _rawData.Clear();
         _warnings.Clear();
+        _counts.Values = [];
         _counts.Text = "Чтение диагностических снимков…";
         double timeout = TimeoutMs;
         var progress = new Progress<ProcessingProgress>(p =>
@@ -490,6 +528,14 @@ internal sealed class DtcDiagnosticsForm : Form
         CancelAnalysis();
     }
 
+    private string SearchText(DtcCode code)
+    {
+        if (!_codeSearch.TryGetValue(code, out string? text))
+            _codeSearch[code] = text = code.ToDisplayString(DtcDisplayFormat.Compact) + " "
+                + code.ToDisplayString(DtcDisplayFormat.Detailed);
+        return text;
+    }
+
     private void ApplyFilter()
     {
         if (_updating || _result == null) return;
@@ -500,8 +546,7 @@ internal sealed class DtcDiagnosticsForm : Form
         try
         {
             _summaries = _result.Summaries.Where(s => (file == null || SameFile(s.SourceFile, file))
-                && terms.All(term => s.Code.ToDisplayString(DtcDisplayFormat.Compact).Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || s.Code.ToDisplayString(DtcDisplayFormat.Detailed).Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
+                && terms.All(term => SearchText(s.Code).Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
             SetRowCount(_summaryGrid, _summaries.Length);
             _summaryGrid.Invalidate();
         }
@@ -513,6 +558,8 @@ internal sealed class DtcDiagnosticsForm : Form
         int codes = file == null ? _result.Summaries.Count : _result.Summaries.Count(s => SameFile(s.SourceFile, file));
         int episodes = file == null ? _result.Episodes.Count : Intervals(file).Length;
         int observations = Snapshots(file).Length;
+        _counts.Values = [$"{(file == null ? "Все файлы" : "Файл")} · кодов {_summaries.Length} из {codes}",
+            $"Интервалов {episodes}", $"Снимков {observations}", "Пусто — свободно · Н/Д — неизвестно"];
         _counts.Text = $"{(file == null ? "Все файлы" : "Выбранный файл")} · кодов: {codes}; показано: {_summaries.Length}. "
             + $"Интервалов: {episodes}; снимков: {observations}. "
             + "Пусто — свободно; Н/Д — неизвестно.";
@@ -564,8 +611,13 @@ internal sealed class DtcDiagnosticsForm : Form
         _updating = true;
         try
         {
-            _episodes = selected == null ? [] : Intervals(selected.SourceFile)
-                .Where(e => e.Code == selected.Code).ToArray();
+            _episodes = [];
+            if (selected != null)
+            {
+                if (!_episodesByCode.TryGetValue(selected.SourceFile, out var indexByCode))
+                    _episodesByCode[selected.SourceFile] = indexByCode = Intervals(selected.SourceFile).ToLookup(e => e.Code);
+                _episodes = indexByCode[selected.Code].ToArray();
+            }
             // Include absent and unknown snapshots: they explain the interval boundaries.
             _observations = Snapshots(file);
             SetRowCount(_episodeGrid, _episodes.Length);
@@ -585,7 +637,13 @@ internal sealed class DtcDiagnosticsForm : Form
         // the same notification. Restore sizing only after the update returns.
         DataGridViewAutoSizeRowsMode sizing = grid.AutoSizeRowsMode;
         grid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
-        try { grid.RowCount = count; }
+        try
+        {
+            // Shrinking RowCount directly removes each row in turn. Clear in
+            // bulk on large reductions to avoid quadratic row notifications.
+            if (grid.RowCount - count > 128) grid.Rows.Clear();
+            if (grid.RowCount != count) grid.RowCount = count;
+        }
         finally { grid.AutoSizeRowsMode = sizing; }
         if (count > 0) grid.AutoResizeRows(DataGridViewAutoSizeRowsMode.DisplayedCells);
     }
