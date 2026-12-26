@@ -71,9 +71,13 @@ public partial class MainForm
         {
             if (anchor is not int offset || !_journalGrip.Capture || _collapsed) return;
             int height = _journal.Height + offset - e.Y;
-            if (height == _journal.Height) return;
-            _requestedJournalHeight = ClampJournalHeight(height);
-            UpdateJournalHeight();
+            int next = ClampJournalHeight(height);
+            if (next == _journal.Height) return;
+            _requestedJournalHeight = next;
+            _journal.Height = next;
+            // Mouse movement can starve queued WM_PAINT messages. Flush only
+            // invalidated regions of the docked workspace before the next move.
+            ThemeManager.PaintPendingChanges(contentSplit);
         };
         _journalGrip.MouseUp += (_, e) =>
         {

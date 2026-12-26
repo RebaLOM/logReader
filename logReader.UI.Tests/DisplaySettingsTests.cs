@@ -20,6 +20,20 @@ public sealed class DisplaySettingsTests
         Assert.False(Directory.Exists(Path.GetDirectoryName(path)));
     }
 
+    [Fact]
+    public void Legacy_layout_preference_is_ignored_without_losing_other_settings()
+    {
+        using var directory = new SettingsDirectory();
+        string path = Path.Combine(directory.Root, "display-settings.json");
+        File.WriteAllText(path, """{"compactLayout":true,"reduceMotion":true,"singleDtcColumn":true}""");
+        var store = new DisplaySettingsStore(path);
+        var settings = store.Load();
+        Assert.True(settings.ReduceMotion);
+        Assert.True(settings.SingleDtcColumn);
+        store.Save(settings);
+        Assert.DoesNotContain("compactLayout", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData(DtcDisplayFormat.Compact, 0)]
     [InlineData(DtcDisplayFormat.Detailed, 1)]

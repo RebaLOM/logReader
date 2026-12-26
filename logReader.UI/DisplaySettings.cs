@@ -12,7 +12,6 @@ internal sealed record DisplaySettings
     public Dictionary<string, int>? DiagnosticWidths { get; init; }
     public bool ReduceMotion { get; init; }
     public bool FollowWindows { get; init; }
-    public bool CompactLayout { get; init; }
     public bool SingleDtcColumn { get; init; }
     public DtcDisplayFormat DtcFormat { get; init; } = DtcDisplayFormat.Compact;
     public DtcInclusionMode DtcInclusion { get; init; } = DtcInclusionMode.Auto;

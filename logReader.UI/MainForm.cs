@@ -187,7 +187,6 @@ namespace logReader.UI
                 _displaySettingsStore.Save(normalized);
                 _displaySettings = normalized;
                 ApplyAppearance();
-                ResizeWorkspaceInspector();
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

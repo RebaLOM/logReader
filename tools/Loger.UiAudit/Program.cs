@@ -54,6 +54,8 @@ internal static partial class Program
             ApplyTheme(theme);
             if (args.Contains("--scrollbars-only"))
                 return RunScrollbarAudit(assemblyPath);
+            if (args.Contains("--live-paint-only"))
+                return LivePaintAudit(assemblyPath, theme);
             if (args.Contains("--resize-only"))
                 return ResizeAudit(assemblyPath, theme);
             if (args.Contains("--workspace-stress"))

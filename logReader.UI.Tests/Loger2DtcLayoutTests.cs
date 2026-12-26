@@ -122,7 +122,7 @@ public sealed class Loger2DtcLayoutTests
     }
 
     [Fact]
-    public void Compact_workspace_keeps_commands_visible_and_footer_stable() => Run(() =>
+    public void Short_window_keeps_commands_visible_and_footer_stable() => Run(() =>
     {
         using var form = new MainForm { ShowInTaskbar = false };
         form.Show();
@@ -151,6 +151,7 @@ public sealed class Loger2DtcLayoutTests
     {
         using var form = new DisplaySettingsForm(new DisplaySettings());
         form.Show();
+        Assert.Empty(form.Controls.Find("compactLayout", true));
         var single = (CheckBox)Find(form, "singleDtcColumn");
         single.Checked = true;
         Assert.Contains("12345.0, 0, 523.2, 0, 0, 0", Find(form, "dtcPreview").Text);

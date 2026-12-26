@@ -123,7 +123,6 @@ internal sealed class DisplaySettingsForm : Form
             return option;
         }
         var system = Option("followWindows", "Тема Windows", SelectedSettings.FollowWindows);
-        var compact = Option("compactLayout", "Компактный вид", SelectedSettings.CompactLayout);
         var motion = Option("reduceMotion", "Отключить анимации", SelectedSettings.ReduceMotion);
         root.Controls.Add(appearance, 0, 5);
 
@@ -158,7 +157,7 @@ internal sealed class DisplaySettingsForm : Form
         };
         ok.Click += (_, _) => SelectedSettings = SelectedSettings with
         {
-            FollowWindows = system.Checked, CompactLayout = compact.Checked, ReduceMotion = motion.Checked,
+            FollowWindows = system.Checked, ReduceMotion = motion.Checked,
             SingleDtcColumn = singleColumn.Checked,
             DtcFormat = format.SelectedIndex == 1 ? DtcDisplayFormat.Detailed : DtcDisplayFormat.Compact
         };

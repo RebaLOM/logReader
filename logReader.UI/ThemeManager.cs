@@ -71,8 +71,30 @@ namespace logReader.UI
         {
             Initialize();
             if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-            Mode = mode;
-            ApplyNativeColorMode();
+            // The native theme change and control setters can paint synchronously.
+            // Keep the previous frame until all visible forms have the new palette.
+            var forms = Application.OpenForms.Cast<Form>().ToArray();
+            var visible = forms.Where(f => f.IsHandleCreated && f.Visible && !f.IsDisposed)
+                .Select(f => (Form: f, Handle: f.Handle)).ToArray();
+            try
+            {
+                foreach (var window in visible)
+                    SendMessage(window.Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
+                Mode = mode;
+                ApplyNativeColorMode();
+                foreach (var form in forms) Apply(form);
+                ThemeChanged?.Invoke(null, EventArgs.Empty);
+            }
+            finally
+            {
+                foreach (var window in visible)
+                    if (window.Form.IsHandleCreated && window.Form.Handle == window.Handle)
+                        SendMessage(window.Handle, WmSetRedraw, 1, IntPtr.Zero);
+                foreach (var window in visible)
+                    if (window.Form.IsHandleCreated && window.Form.Visible)
+                        RedrawWindow(window.Form.Handle, IntPtr.Zero, IntPtr.Zero,
+                            RdwInvalidate | RdwErase | RdwFrame | RdwAllChildren | RdwUpdateNow);
+            }
             if (persist)
             {
                 try
@@ -84,8 +106,6 @@ namespace logReader.UI
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 { System.Diagnostics.Debug.WriteLine("Theme preference could not be saved: " + ex.Message); }
             }
-            foreach (Form form in Application.OpenForms.Cast<Form>().ToArray()) Apply(form);
-            ThemeChanged?.Invoke(null, EventArgs.Empty);
         }
 
         public static void Attach(Form form)
@@ -126,12 +146,13 @@ namespace logReader.UI
                 if (header != IntPtr.Zero)
                     SetWindowTheme(header, dark ? "DarkMode_ItemsView" : null, null);
             }
-            RedrawWindow(handle, IntPtr.Zero, IntPtr.Zero, 0x0501);
+            RedrawWindow(handle, IntPtr.Zero, IntPtr.Zero, RdwFrame | RdwInvalidate);
         }
 
         private static void StyleNativeScrollbars(Control control, ControlState state)
         {
-            if (control is Form || control is not (ScrollableControl or ScrollBar or TextBoxBase or ListBox or ListView or TreeView))
+            if (control is Form or ScrollableControl { AutoScroll: false }
+                || control is not (ScrollableControl or ScrollBar or TextBoxBase or ListBox or ListView or TreeView))
                 return;
             if (!state.NativeHooked)
             {
@@ -423,10 +444,20 @@ namespace logReader.UI
                     DwmSetWindowAttribute(form.Handle, 35, ref caption, sizeof(int));
                     DwmSetWindowAttribute(form.Handle, 36, ref text, sizeof(int));
                 }
-                RedrawWindow(form.Handle, IntPtr.Zero, IntPtr.Zero, 0x0501); // Invalidate and repaint the non-client frame.
+                RedrawWindow(form.Handle, IntPtr.Zero, IntPtr.Zero, RdwFrame | RdwInvalidate);
             }
             catch (DllNotFoundException) { }
             catch (EntryPointNotFoundException) { }
+        }
+
+        private const int WmSetRedraw = 0x000B;
+        private const uint RdwInvalidate = 0x0001, RdwErase = 0x0004, RdwAllChildren = 0x0080,
+            RdwUpdateNow = 0x0100, RdwFrame = 0x0400;
+
+        internal static void PaintPendingChanges(Control root)
+        {
+            if (root.IsHandleCreated)
+                RedrawWindow(root.Handle, IntPtr.Zero, IntPtr.Zero, RdwAllChildren | RdwUpdateNow);
         }
 
         [DllImport("dwmapi.dll")]

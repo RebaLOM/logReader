@@ -35,7 +35,7 @@ public partial class MainForm
     private System.Windows.Forms.Timer _noticeTimer = null!;
     private readonly System.Diagnostics.Stopwatch _elapsed = new();
     private string? _resultInfo;
-    private bool _compact;
+    private bool _shortWindow;
     private int _probeVersion;
     private string? _outputIssue;
     private bool _probing;
@@ -346,7 +346,7 @@ public partial class MainForm
         source.Controls.Add(_sourceName); source.Controls.Add(_sourceInfo);
         source.Controls.Add(textBoxCanLog); source.Controls.Add(WorkspaceActions(buttonCANlog, buttonViewLog, buttonDtcDiagnostics));
         var hint = _dropHint = WorkspaceLabel("Перетащите файл или папку в поле источника.", tag: "muted");
-        source.IncludeChild = c => c != hint || !_compact;
+        source.IncludeChild = c => c != hint || !_shortWindow;
         hint.Margin = new Padding(0, 8, 0, 0); source.Controls.Add(hint);
         _sourceCard = (WorkspaceCardPanel)WorkspaceCard("Источник данных", "01  /  ВХОДНЫЕ ДАННЫЕ", source);
         stack.Controls.Add(_sourceCard);
@@ -487,7 +487,7 @@ public partial class MainForm
         _sessionPage.Visible = !decoder; _decoderPage.Visible = decoder;
         (decoder ? _decoderPage : _sessionPage).BringToFront();
         _workspaceTitle.Text = decoder ? "Декодирование" : "Обработка логов";
-        _workspaceSubtitle.Visible = decoder && !_compact;
+        _workspaceSubtitle.Visible = decoder && !_shortWindow;
         _navSession.Tag = decoder ? "nav" : "nav-active"; _navDecoder.Tag = decoder ? "nav-active" : "nav";
         ThemeManager.Apply(_navSession); ThemeManager.Apply(_navDecoder);
     }
@@ -495,7 +495,6 @@ public partial class MainForm
     private void WorkspaceThemeChanged(object? sender, EventArgs e)
     {
         RefreshWorkspaceSummary();
-        SelectWorkspacePage(_decoderPage.Visible);
     }
 
     private void RefreshWorkspaceSummary()
@@ -667,17 +666,17 @@ public partial class MainForm
     private void ResizeWorkspaceInspector()
     {
         if (!_workspaceReady || IsDisposed) return;
-        bool compact = _displaySettings.CompactLayout || ClientSize.Height < LogicalToDeviceUnits(820);
-        _railWidth.Width = LogicalToDeviceUnits(compact || ClientSize.Width < LogicalToDeviceUnits(1150) ? 170 : 188);
-        _headerHeight.Height = LogicalToDeviceUnits(compact ? 72 : 86);
+        bool shortWindow = ClientSize.Height < LogicalToDeviceUnits(820);
+        _railWidth.Width = LogicalToDeviceUnits(shortWindow || ClientSize.Width < LogicalToDeviceUnits(1150) ? 170 : 188);
+        _headerHeight.Height = LogicalToDeviceUnits(shortWindow ? 72 : 86);
         _workspaceColumns.ColumnStyles[1].Width = LogicalToDeviceUnits(_workspaceColumns.Width < LogicalToDeviceUnits(850) ? 276 : 306);
-        // Width changes already trigger the native docking layout. Only a density
-        // change needs to measure the source stack again.
-        if (_compact == compact) return;
-        _compact = compact;
-        _dropHint.Visible = !_compact;
-        _sourceName.Height = LogicalToDeviceUnits(_compact ? 22 : 24);
-        _workspaceSubtitle.Visible = _decoderPage.Visible && !_compact;
+        // Width changes already trigger the native docking layout. Only crossing
+        // the height threshold needs to measure the source stack again.
+        if (_shortWindow == shortWindow) return;
+        _shortWindow = shortWindow;
+        _dropHint.Visible = !_shortWindow;
+        _sourceName.Height = LogicalToDeviceUnits(_shortWindow ? 22 : 24);
+        _workspaceSubtitle.Visible = _decoderPage.Visible && !_shortWindow;
         _dropHint.Parent?.PerformLayout();
     }
 
