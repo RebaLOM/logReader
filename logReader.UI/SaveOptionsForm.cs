@@ -174,7 +174,7 @@ namespace logReader.UI
             var dtcHint = new Label
             {
                 Text = "DTC1–DTC6. Авто — только при наличии ошибок; Всегда — даже без ошибок; Не добавлять — без колонок DTC. "
-                    + "В одном столбце свободные и неизвестные позиции обозначаются нулём.",
+                    + "В одном столбце перечислены коды, при их отсутствии выводится «-».",
                 Dock = DockStyle.Top, Height = 48, Tag = "muted", Padding = new Padding(0, 8, 0, 0)
             };
             var dtcContent = new Panel { Dock = DockStyle.Fill };

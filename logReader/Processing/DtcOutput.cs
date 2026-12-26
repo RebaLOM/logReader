@@ -18,7 +18,8 @@ internal static class DtcOutput
     {
         if (singleColumn)
         {
-            yield return string.Join(", ", Fields(snapshot, format).Select(value => value.Length == 0 ? "0" : value));
+            var codes = Fields(snapshot, format).Where(value => value.Length > 0).ToArray();
+            yield return codes.Length == 0 ? "-" : string.Join(", ", codes);
             yield break;
         }
         snapshot ??= DtcSnapshot.Unknown(0);

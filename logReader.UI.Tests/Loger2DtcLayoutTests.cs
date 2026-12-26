@@ -340,16 +340,16 @@ public sealed class Loger2DtcLayoutTests
     });
 
     [Fact]
-    public void Display_preview_preserves_six_slots_and_reduced_motion_is_immediate() => Run(() =>
+    public void Display_preview_switches_between_single_and_separate_columns() => Run(() =>
     {
         using var form = new DisplaySettingsForm(new DisplaySettings());
         form.Show();
         Assert.Empty(form.Controls.Find("compactLayout", true));
-        var single = (CheckBox)Find(form, "singleDtcColumn");
-        single.Checked = true;
-        Assert.Contains("12345.0, 0, 523.2, 0, 0, 0", Find(form, "dtcPreview").Text);
+        var separate = (CheckBox)Find(form, "separateDtcColumns");
+        Assert.False(separate.Checked);
+        Assert.Contains("12345.0, 523.2", Find(form, "dtcPreview").Text);
         Assert.False(Find(form, "dtcPreview3").Visible);
-        single.Checked = false;
+        separate.Checked = true;
         Assert.Equal("DTC3" + Environment.NewLine + "523.2", Find(form, "dtcPreview3").Text);
         AssertVisibleBounds(Find(form, "dtcPreview6"));
         Assert.Empty(form.Controls.Find("followWindows", true));

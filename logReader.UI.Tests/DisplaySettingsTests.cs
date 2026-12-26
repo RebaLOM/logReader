@@ -29,11 +29,28 @@ public sealed class DisplaySettingsTests
         var store = new DisplaySettingsStore(path);
         var settings = store.Load();
         Assert.True(settings.ReduceMotion);
-        Assert.True(settings.SingleDtcColumn);
+        Assert.False(settings.SeparateDtcColumns);
         store.Save(settings);
         var saved = File.ReadAllText(path);
         Assert.DoesNotContain("followWindows", saved, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("compactLayout", saved, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Previous_single_column_setting_adopts_new_default(bool previousValue)
+    {
+        using var directory = new SettingsDirectory();
+        string path = Path.Combine(directory.Root, "display-settings.json");
+        File.WriteAllText(path, $"{{\"singleDtcColumn\":{previousValue.ToString().ToLowerInvariant()},\"reduceMotion\":true}}");
+        var store = new DisplaySettingsStore(path);
+        var settings = store.Load();
+        Assert.False(settings.SeparateDtcColumns);
+        Assert.True(settings.ReduceMotion);
+        store.Save(settings with { SeparateDtcColumns = true });
+        Assert.True(store.Load().SeparateDtcColumns);
+        Assert.DoesNotContain("singleDtcColumn", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]
@@ -47,7 +64,7 @@ public sealed class DisplaySettingsTests
         var expected = new DisplaySettings
         {
             DtcFormat = format, DtcInclusion = (DtcInclusionMode)mode, MatrixCsvPeriodMs = 15,
-            UseWorktableDate = true, IncludeSignalDescriptions = false, SingleDtcColumn = true
+            UseWorktableDate = true, IncludeSignalDescriptions = false, SeparateDtcColumns = true
         };
 
         new DisplaySettingsStore(path).Save(expected);
@@ -139,9 +156,9 @@ public sealed class DisplaySettingsTests
         Assert.Equal(0, format.SelectedIndex);
         Assert.Equal("12345.0", format.Items[0]);
         Assert.Equal("SPN 12345 / FMI 0", format.Items[1]);
-        var single = Find<CheckBox>(form, "singleDtcColumn");
-        Assert.False(single.Checked);
-        Assert.Equal("Выводить DTC в одном столбце", single.Text);
+        var separate = Find<CheckBox>(form, "separateDtcColumns");
+        Assert.False(separate.Checked);
+        Assert.Equal("Выводить DTC в отдельных столбцах", separate.Text);
     });
 
     [Fact]
@@ -152,7 +169,7 @@ public sealed class DisplaySettingsTests
         form.Show();
         Find<ComboBox>(form, "dtcDisplayFormat").SelectedIndex = 0;
 
-        Find<CheckBox>(form, "singleDtcColumn").Checked = true;
+        Find<CheckBox>(form, "separateDtcColumns").Checked = true;
         Find<Button>(form, "displaySettingsCancel").PerformClick();
 
         Assert.Equal(previous, form.SelectedSettings);
@@ -170,10 +187,10 @@ public sealed class DisplaySettingsTests
         Find<ComboBox>(form, "dtcDisplayFormat").SelectedIndex = 1;
         Assert.Equal(previous, form.SelectedSettings);
 
-        Find<CheckBox>(form, "singleDtcColumn").Checked = true;
+        Find<CheckBox>(form, "separateDtcColumns").Checked = true;
         Find<Button>(form, "displaySettingsOk").PerformClick();
 
-        Assert.Equal(previous with { DtcFormat = DtcDisplayFormat.Detailed, SingleDtcColumn = true }, form.SelectedSettings);
+        Assert.Equal(previous with { DtcFormat = DtcDisplayFormat.Detailed, SeparateDtcColumns = true }, form.SelectedSettings);
     });
 
     [Theory]
@@ -198,7 +215,7 @@ public sealed class DisplaySettingsTests
                     Assert.True(label.Height >= label.PreferredSize.Height, $"Clipped label: {label.Text}");
             }
             Assert.Equal(ThemeManager.Current.Background, form.BackColor);
-            var single = Find<CheckBox>(form, "singleDtcColumn");
+            var single = Find<CheckBox>(form, "separateDtcColumns");
             Assert.Equal(single.Parent!.BackColor, single.BackColor);
             single.Checked = true;
             Assert.True(single.Checked);

@@ -39,7 +39,7 @@ public class DtcOutputTests
         => DeviceFiles.LoadDevices(dir.Write("devices.dbc", TestData.TwoMessageDbc));
 
     private static OutputSettings Settings(OutputFormat format = OutputFormat.Csv, bool includeDtc = true, bool idRow = false)
-        => new() { Format = format, IncludeDtc = includeDtc, AutoIncludeDtc = false,
+        => new() { Format = format, IncludeDtc = includeDtc, AutoIncludeDtc = false, SingleDtcColumn = false,
             DtcDisplayFormat = DtcDisplayFormat.Detailed, IncludeDeviceIdHeaderRow = idRow };
 
     private static int[][] PackSlots((int Spn, int Fmi)?[] codes, int count)
@@ -271,6 +271,7 @@ public class DtcOutputTests
         var settings = new OutputSettings
         {
             Format = format,
+            SingleDtcColumn = false,
             IncludeDtc = !autoInclude,
             AutoIncludeDtc = autoInclude,
             IncludeDeviceIdHeaderRow = true,
@@ -472,7 +473,7 @@ public class DtcOutputTests
             TrcFrame(4, 20, "0CFF0008", [18, 0, 0, 0, 0, 0, 0, 0]) +
             TrcFrame(5, 3000, "0CFF0008", [19, 0, 0, 0, 0, 0, 0, 0]));
         string output = dir.File("dst.csv");
-        var settings = new OutputSettings { Format = OutputFormat.CsvDstConnect, IncludeDtc = true,
+        var settings = new OutputSettings { Format = OutputFormat.CsvDstConnect, IncludeDtc = true, SingleDtcColumn = false,
             DtcDisplayFormat = DtcDisplayFormat.Detailed, DstConnect = new DstConnectOptions { BlockPeriodMs = 20 } };
         var result = new DstConnectTrcProcessor().Process(input, Devices(dir), output, settings, new ProcessingContext());
         Assert.True(result.Success, result.Error);

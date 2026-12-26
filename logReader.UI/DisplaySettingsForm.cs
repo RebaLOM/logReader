@@ -62,16 +62,16 @@ internal sealed class DisplaySettingsForm : Form
             Margin = new Padding(0, 0, 0, 18)
         }, 0, 2);
 
-        var singleColumn = new CheckBox
+        var separateColumns = new CheckBox
         {
-            Name = "singleDtcColumn",
-            Text = "Выводить DTC в одном столбце",
+            Name = "separateDtcColumns",
+            Text = "Выводить DTC в отдельных столбцах",
             AutoSize = true,
             Tag = "background",
-            Checked = SelectedSettings.SingleDtcColumn,
+            Checked = SelectedSettings.SeparateDtcColumns,
             Margin = new Padding(0, 0, 0, 18)
         };
-        root.Controls.Add(singleColumn, 0, 3);
+        root.Controls.Add(separateColumns, 0, 3);
 
         var preview = new TableLayoutPanel
         {
@@ -94,7 +94,7 @@ internal sealed class DisplaySettingsForm : Form
         void Preview()
         {
             var mode = format.SelectedIndex == 1 ? DtcDisplayFormat.Detailed : DtcDisplayFormat.Compact;
-            bool single = singleColumn.Checked;
+            bool single = !separateColumns.Checked;
             var headers = DtcOutput.GetHeaders(single);
             var fields = DtcOutput.Fields(example, mode, single).ToArray();
             preview.SuspendLayout();
@@ -111,7 +111,7 @@ internal sealed class DisplaySettingsForm : Form
             preview.ResumeLayout(true);
         }
         format.SelectedIndexChanged += (_, _) => Preview();
-        singleColumn.CheckedChanged += (_, _) => Preview();
+        separateColumns.CheckedChanged += (_, _) => Preview();
         Preview();
         root.Controls.Add(preview, 0, 4);
         var motion = new CheckBox
@@ -153,7 +153,7 @@ internal sealed class DisplaySettingsForm : Form
         ok.Click += (_, _) => SelectedSettings = SelectedSettings with
         {
             ReduceMotion = motion.Checked,
-            SingleDtcColumn = singleColumn.Checked,
+            SeparateDtcColumns = separateColumns.Checked,
             DtcFormat = format.SelectedIndex == 1 ? DtcDisplayFormat.Detailed : DtcDisplayFormat.Compact
         };
         buttons.Controls.Add(cancel);

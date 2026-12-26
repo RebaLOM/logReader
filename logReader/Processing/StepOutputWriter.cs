@@ -117,14 +117,14 @@ namespace logReader.Processing
         private void FillEarlierDtcRows(XLWorkbook workbook)
         {
             int column = 3 + _columns.Sum(group => group.ParamIndexes.Length);
-            string zeros = DtcOutput.Fields(null, _dtcDisplayFormat, singleColumn: true).Single();
+            string emptyValue = DtcOutput.Fields(null, _dtcDisplayFormat, singleColumn: true).Single();
             foreach (var sheet in workbook.Worksheets)
             {
                 int first = 1 + ExcelLayoutBuilder.HeaderRowCount(_includeDeviceIdRow)
                     + (sheet.Position == 1 ? _preamble.Count : 0);
                 int last = sheet.Position == SheetCount ? _excelRow - 1 : ExcelLayoutBuilder.RowsPerSheet;
                 if (first <= last)
-                    sheet.Range(first, column, last, column).Value = zeros;
+                    sheet.Range(first, column, last, column).Value = emptyValue;
             }
         }
 

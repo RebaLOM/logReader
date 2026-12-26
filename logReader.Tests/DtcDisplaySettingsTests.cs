@@ -8,15 +8,18 @@ namespace logReader.Tests;
 public sealed class DtcDisplaySettingsTests
 {
     [Theory]
-    [InlineData(DtcDisplayFormat.Compact, "32771.0, 0, 12345.2, 0, 32771.0, 0")]
-    [InlineData(DtcDisplayFormat.Detailed, "SPN 32771 / FMI 0, 0, SPN 12345 / FMI 2, 0, SPN 32771 / FMI 0, 0")]
-    public void Single_column_preserves_positions_and_duplicate_codes(DtcDisplayFormat format, string expected)
+    [InlineData(DtcDisplayFormat.Compact, "32771.0, 12345.2, 32771.0")]
+    [InlineData(DtcDisplayFormat.Detailed, "SPN 32771 / FMI 0, SPN 12345 / FMI 2, SPN 32771 / FMI 0")]
+    public void Single_column_omits_empty_positions_and_preserves_duplicate_codes(DtcDisplayFormat format, string expected)
     {
         var first = DtcSlot.Present(new DtcCode(32771, 0));
         var snapshot = new DtcSnapshot(0, [first, DtcSlot.Empty, DtcSlot.Present(new DtcCode(12345, 2)),
             DtcSlot.Unknown, first, DtcSlot.Empty], null, false, "");
         Assert.Equal(expected, Assert.Single(DtcOutput.Fields(snapshot, format, singleColumn: true)));
-        Assert.Equal("0, 0, 0, 0, 0, 0", Assert.Single(DtcOutput.Fields(null, format, singleColumn: true)));
+        Assert.Equal("-", Assert.Single(DtcOutput.Fields(null, format, singleColumn: true)));
+        Assert.Equal("-", Assert.Single(DtcOutput.Fields(DtcSnapshot.Unknown(0), format, singleColumn: true)));
+        Assert.Equal("-", Assert.Single(DtcOutput.Fields(new DtcSnapshot(0,
+            Enumerable.Repeat(DtcSlot.Empty, 6).ToArray(), 0, true, ""), format, singleColumn: true)));
     }
 
     [Theory]
@@ -25,14 +28,14 @@ public sealed class DtcDisplaySettingsTests
     [InlineData("asc", OutputFormat.Xlsx)]
     [InlineData("canfox", OutputFormat.Csv)]
     [InlineData("trc", OutputFormat.CsvDstConnect)]
-    public void Single_column_export_writes_six_positions_in_one_cell(string kind, OutputFormat format)
+    public void Single_column_export_writes_only_present_codes(string kind, OutputFormat format)
     {
         using var dir = new TempDir();
         string output = dir.File(format == OutputFormat.Xlsx ? "out.xlsx" : "out.csv");
         var result = new LogProcessingService().ProcessSingleFile(WriteInput(dir, kind, true), output, Devices(dir),
-            new OutputSettings { Format = format, SingleDtcColumn = true }, new ProcessingContext());
+            new OutputSettings { Format = format }, new ProcessingContext());
         Assert.True(result.Success, result.Error);
-        const string expected = "32770.0, 100.10, 0, 0, 0, 0";
+        const string expected = "32770.0, 100.10";
         if (format == OutputFormat.Xlsx)
         {
             using var book = new XLWorkbook(output);
@@ -40,13 +43,91 @@ public sealed class DtcDisplaySettingsTests
             int column = sheet.LastColumnUsed()!.ColumnNumber();
             Assert.Equal("DTC", sheet.Cell(1, column).GetString());
             Assert.Contains(sheet.Column(column).CellsUsed(), cell => cell.GetString() == expected);
-            if (kind == "matrix") Assert.Equal("0, 0, 0, 0, 0, 0", sheet.Cell(2, column).GetString());
+            if (kind == "matrix") Assert.Equal("-", sheet.Cell(2, column).GetString());
         }
         else
         {
             string[] lines = File.ReadAllLines(output);
             Assert.EndsWith(";DTC", lines[0]);
             Assert.Contains(lines, line => line.EndsWith(";" + expected));
+        }
+    }
+
+    [Theory]
+    [InlineData("matrix", OutputFormat.Csv, false)]
+    [InlineData("matrix", OutputFormat.Csv, true)]
+    [InlineData("matrix", OutputFormat.Xlsx, false)]
+    [InlineData("matrix", OutputFormat.Xlsx, true)]
+    [InlineData("step", OutputFormat.Csv, false)]
+    [InlineData("step", OutputFormat.Csv, true)]
+    [InlineData("step", OutputFormat.Xlsx, false)]
+    [InlineData("step", OutputFormat.Xlsx, true)]
+    public void Single_column_uses_dash_before_later_errors_in_automatic_and_forced_exports(
+        string kind, OutputFormat format, bool includeDeviceId)
+    {
+        using var dir = new TempDir();
+        string input = WriteInput(dir, kind, true);
+        string automatic = dir.File("automatic" + LogProcessingService.GetOutputExtension(format));
+        string forced = dir.File("forced" + LogProcessingService.GetOutputExtension(format));
+        var service = new LogProcessingService();
+        var devices = Devices(dir);
+        Assert.True(service.ProcessSingleFile(input, automatic, devices,
+            new OutputSettings { Format = format, IncludeDeviceIdHeaderRow = includeDeviceId },
+            new ProcessingContext()).Success);
+        Assert.True(service.ProcessSingleFile(input, forced, devices,
+            new OutputSettings { Format = format, IncludeDeviceIdHeaderRow = includeDeviceId, IncludeDtc = true },
+            new ProcessingContext()).Success);
+
+        if (format == OutputFormat.Csv)
+        {
+            string[] lines = File.ReadAllLines(automatic);
+            Assert.EndsWith(";DTC", lines[includeDeviceId ? 1 : 0]);
+            Assert.EndsWith(";-", lines[includeDeviceId ? 2 : 1]);
+            Assert.EndsWith(";32770.0, 100.10", lines[includeDeviceId ? 3 : 2]);
+            Assert.Equal(File.ReadAllText(forced), File.ReadAllText(automatic));
+        }
+        else
+        {
+            using var autoBook = new XLWorkbook(automatic);
+            using var forcedBook = new XLWorkbook(forced);
+            var sheet = autoBook.Worksheet(1);
+            int column = sheet.LastColumnUsed()!.ColumnNumber();
+            int header = includeDeviceId ? 2 : 1;
+            Assert.Equal("DTC", sheet.Cell(header, column).GetString());
+            Assert.Equal("-", sheet.Cell(header + 1, column).GetString());
+            Assert.Equal("32770.0, 100.10", sheet.Cell(header + 2, column).GetString());
+            Assert.Equal(sheet.Cell(header + 1, column).GetString(), forcedBook.Worksheet(1).Cell(header + 1, column).GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData("matrix", OutputFormat.Csv)]
+    [InlineData("step", OutputFormat.Xlsx)]
+    [InlineData("trc", OutputFormat.Csv)]
+    [InlineData("asc", OutputFormat.Xlsx)]
+    [InlineData("canfox", OutputFormat.Csv)]
+    [InlineData("trc", OutputFormat.CsvDstConnect)]
+    public void Forced_single_column_contains_dash_when_the_log_has_no_errors(string kind, OutputFormat format)
+    {
+        using var dir = new TempDir();
+        string output = dir.File("out" + LogProcessingService.GetOutputExtension(format));
+        var result = new LogProcessingService().ProcessSingleFile(WriteInput(dir, kind, false), output, Devices(dir),
+            new OutputSettings { Format = format, IncludeDtc = true }, new ProcessingContext());
+        Assert.True(result.Success, result.Error);
+
+        if (format == OutputFormat.Xlsx)
+        {
+            using var book = new XLWorkbook(output);
+            var sheet = book.Worksheet(1);
+            int column = sheet.LastColumnUsed()!.ColumnNumber();
+            Assert.Equal("DTC", sheet.Cell(1, column).GetString());
+            Assert.Contains(sheet.Column(column).CellsUsed(), cell => cell.GetString() == "-");
+        }
+        else
+        {
+            string[] lines = File.ReadAllLines(output);
+            Assert.EndsWith(";DTC", lines[0]);
+            Assert.Contains(lines.Skip(1), line => line.EndsWith(";-"));
         }
     }
 
@@ -64,6 +145,7 @@ public sealed class DtcDisplaySettingsTests
         var settings = new OutputSettings();
         Assert.True(settings.AutoIncludeDtc);
         Assert.False(settings.IncludeDtc);
+        Assert.True(settings.SingleDtcColumn);
         Assert.Equal(DtcDisplayFormat.Compact, settings.DtcDisplayFormat);
     }
 
@@ -94,7 +176,7 @@ public sealed class DtcDisplaySettingsTests
         string input = WriteInput(dir, kind, active: true);
         string output = dir.File(outputFormat == OutputFormat.Csv ? "out.csv" : "out.xlsx");
         var result = new LogProcessingService().ProcessSingleFile(input, output, Devices(dir),
-            new OutputSettings { Format = outputFormat, DtcDisplayFormat = display }, new ProcessingContext());
+            new OutputSettings { Format = outputFormat, DtcDisplayFormat = display, SingleDtcColumn = false }, new ProcessingContext());
         Assert.True(result.Success, result.Error);
         string[] expected = [new DtcCode(32770, 0).ToDisplayString(display), new DtcCode(100, 10).ToDisplayString(display)];
         if (outputFormat == OutputFormat.Xlsx)
@@ -167,7 +249,7 @@ public sealed class DtcDisplaySettingsTests
         string input = WriteInput(dir, "matrix", active: false);
         string output = dir.File("out.csv");
         Assert.True(new MatrixCsvLogProcessor().Process(input, Devices(dir), output,
-            new OutputSettings { AutoIncludeDtc = automatic, IncludeDtc = force }, new ProcessingContext()).Success);
+            new OutputSettings { AutoIncludeDtc = automatic, IncludeDtc = force, SingleDtcColumn = false }, new ProcessingContext()).Success);
         Assert.Equal(force, File.ReadLines(output).First().Contains("DTC1"));
     }
 
@@ -233,7 +315,7 @@ public sealed class DtcDisplaySettingsTests
         string outputDir = Directory.CreateDirectory(dir.File("results")).FullName;
         string dbc = dir.Write("devices.dbc", TestData.TwoMessageDbc);
         var result = new LogProcessingService().ProcessFolderBatch([first, second], outputDir, dbc, mode,
-            DeviceFiles.LoadDevices(dbc), new OutputSettings { Format = format }, new ProcessingContext());
+            DeviceFiles.LoadDevices(dbc), new OutputSettings { Format = format, SingleDtcColumn = false }, new ProcessingContext());
         Assert.Equal(0, result.Failed);
         int expected = mode == BatchOutputMode.MergeToSingleFile ? 1 : 2;
         Assert.Equal(expected, result.Created);
@@ -256,7 +338,7 @@ public sealed class DtcDisplaySettingsTests
         string input = dir.Write("short.trc", string.Join('\n', lines));
         string output = dir.File("out.csv");
         Assert.True(new DstConnectTrcProcessor().Process(input, Devices(dir), output,
-            new OutputSettings { Format = OutputFormat.CsvDstConnect }, new ProcessingContext()).Success);
+            new OutputSettings { Format = OutputFormat.CsvDstConnect, SingleDtcColumn = false }, new ProcessingContext()).Success);
         Assert.Contains("DTC1", File.ReadLines(output).First());
     }
 
@@ -276,7 +358,7 @@ public sealed class DtcDisplaySettingsTests
             string source = sources[i];
             string automatic = dir.File($"automatic-{i}.csv"), off = dir.File($"off-{i}.csv");
             var devices = RealTraceDevices(dir, source);
-            var result = service.ProcessSingleFile(source, automatic, devices, new OutputSettings(), new ProcessingContext());
+            var result = service.ProcessSingleFile(source, automatic, devices, new OutputSettings { SingleDtcColumn = false }, new ProcessingContext());
             Assert.True(result.Success, result.Error);
             Assert.True(service.ProcessSingleFile(source, off, devices,
                 new OutputSettings { AutoIncludeDtc = false }, new ProcessingContext()).Success);
@@ -311,7 +393,7 @@ public sealed class DtcDisplaySettingsTests
         string automatic = dir.File("automatic.xlsx"), off = dir.File("off.xlsx");
         var service = new LogProcessingService();
         Assert.True(service.ProcessSingleFile(source, automatic, devices,
-            new OutputSettings { Format = OutputFormat.Xlsx }, new ProcessingContext()).Success);
+            new OutputSettings { Format = OutputFormat.Xlsx, SingleDtcColumn = false }, new ProcessingContext()).Success);
         using var book = new XLWorkbook(automatic);
         var sheet = book.Worksheet(1);
         Assert.Equal(hasErrors, sheet.Row(1).CellsUsed().Any(c => c.GetString() == "DTC1"));

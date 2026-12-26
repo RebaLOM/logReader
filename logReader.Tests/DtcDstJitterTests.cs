@@ -105,7 +105,7 @@ public class DtcDstJitterTests
         var result = new DstConnectTrcProcessor().Process(input, [], output,
             new OutputSettings
             {
-                Format = OutputFormat.CsvDstConnect, IncludeDtc = true, DtcDisplayFormat = DtcDisplayFormat.Detailed,
+                Format = OutputFormat.CsvDstConnect, IncludeDtc = true, DtcDisplayFormat = DtcDisplayFormat.Detailed, SingleDtcColumn = false,
                 DstConnect = new DstConnectOptions { BlockPeriodMs = 20 }
             }, new ProcessingContext());
         Assert.True(result.Success, result.Error);
@@ -145,7 +145,7 @@ public class DtcDstJitterTests
         var result = new DstConnectTrcProcessor().Process(input, devices, output,
             new OutputSettings
             {
-                Format = OutputFormat.CsvDstConnect, IncludeDtc = includeDtc, AutoIncludeDtc = false,
+                Format = OutputFormat.CsvDstConnect, IncludeDtc = includeDtc, AutoIncludeDtc = false, SingleDtcColumn = false,
                 DtcDisplayFormat = DtcDisplayFormat.Detailed,
                 DstConnect = new DstConnectOptions { BlockPeriodMs = 20 }
             }, new ProcessingContext());

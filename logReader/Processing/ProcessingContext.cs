@@ -98,7 +98,7 @@ namespace logReader.Processing
         public int? MatrixCsvPeriodMs { get; init; }
         public bool IncludeDtc { get; init; }
         public bool AutoIncludeDtc { get; init; } = true;
-        public bool SingleDtcColumn { get; init; }
+        public bool SingleDtcColumn { get; init; } = true;
         public DtcDisplayFormat DtcDisplayFormat { get; init; } = DtcDisplayFormat.Compact;
         public double DtcTimeoutMs { get; init; } = 2000;
         public DstConnectOptions DstConnect { get; init; } = new();

@@ -1207,7 +1207,7 @@ namespace logReader.UI
             IncludeSignalDescriptions = _displaySettings.IncludeSignalDescriptions,
             IncludeDtc = _displaySettings.DtcInclusion == DtcInclusionMode.Always,
             AutoIncludeDtc = _displaySettings.DtcInclusion == DtcInclusionMode.Auto,
-            SingleDtcColumn = _displaySettings.SingleDtcColumn,
+            SingleDtcColumn = !_displaySettings.SeparateDtcColumns,
             DtcDisplayFormat = _displaySettings.DtcFormat,
             DtcTimeoutMs = _saveOptions.DtcTimeoutMs,
             DstConnect = _saveOptions.DstConnect,
