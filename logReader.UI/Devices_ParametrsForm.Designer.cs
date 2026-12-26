@@ -92,6 +92,7 @@ namespace logReader.UI
             panelSearchUnknown.Controls.Add(textBoxSearchUnknown);
             panelSearchUnknown.Dock = DockStyle.Top;
             panelSearchUnknown.Height = 44;
+            panelSearchUnknown.Padding = new Padding(60, 10, 12, 0);
             panelSearchUnknown.Name = "panelSearchUnknown";
             panelSearchUnknown.BackColor = Color.FromArgb(248, 248, 248);
             panelSearchUnknown.TabIndex = 0;
@@ -105,11 +106,9 @@ namespace logReader.UI
             // 
             // textBoxSearchUnknown
             // 
-            textBoxSearchUnknown.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            textBoxSearchUnknown.Location = new Point(60, 10);
+            textBoxSearchUnknown.Dock = DockStyle.Top;
             textBoxSearchUnknown.Name = "textBoxSearchUnknown";
             textBoxSearchUnknown.PlaceholderText = "Поиск по ID устройства...";
-            textBoxSearchUnknown.Size = new Size(490, 23);
             textBoxSearchUnknown.TabIndex = 1;
             textBoxSearchUnknown.TextChanged += textBoxSearchUnknown_TextChanged;
             // 
@@ -220,6 +219,7 @@ namespace logReader.UI
             panelSearch.Controls.Add(textBoxSearch);
             panelSearch.Dock = DockStyle.Top;
             panelSearch.Height = 44;
+            panelSearch.Padding = new Padding(60, 10, 12, 0);
             panelSearch.Name = "panelSearch";
             panelSearch.BackColor = Color.FromArgb(248, 248, 248);
             panelSearch.TabIndex = 1;
@@ -233,9 +233,7 @@ namespace logReader.UI
             // 
             // textBoxSearch
             // 
-            textBoxSearch.Location = new Point(60, 10);
-            textBoxSearch.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
-            textBoxSearch.Size = new Size(490, 23);
+            textBoxSearch.Dock = DockStyle.Top;
             textBoxSearch.Name = "textBoxSearch";
             textBoxSearch.PlaceholderText = "Поиск по ID устройства...";
             textBoxSearch.TabIndex = 0;

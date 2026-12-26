@@ -273,7 +273,6 @@ public partial class MainForm
         rail.Controls.Add(tools, 0, 4);
         _buttonTheme = WorkspaceButton("Светлая тема", "buttonTheme", (_, _) =>
             {
-                if (_displaySettings.FollowWindows && !ApplyDisplaySettings(_displaySettings with { FollowWindows = false })) return;
                 ThemeManager.SetMode(ThemeManager.Mode == ThemeMode.Dark ? ThemeMode.Light : ThemeMode.Dark);
             });
         _buttonTheme.AutoSize = false; _buttonTheme.Dock = DockStyle.Top; _buttonTheme.Width = 160;

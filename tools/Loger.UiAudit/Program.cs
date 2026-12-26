@@ -27,6 +27,7 @@ internal static partial class Program
         var startup = Stopwatch.StartNew();
         string assemblyPath = Path.GetFullPath(Option(args, "--assembly", "artifacts/baseline/app/LOGER.dll"));
         _output = Path.GetFullPath(Option(args, "--output", "artifacts/baseline/ui"));
+        _checkFields = args.Contains("--check-fields");
         string theme = Option(args, "--theme", "existing");
         int iterations = int.Parse(Option(args, "--iterations", "7"));
         Directory.CreateDirectory(_output);
@@ -98,6 +99,7 @@ internal static partial class Program
             {
                 PrepareFixtures(out string extraTrc, out string extraDbc, out _, out _);
                 using var owner = Form("MainForm"); Show(owner);
+                if (_checkFields) CheckDiagnosticFields(extraTrc);
                 CaptureExtras(owner, extraTrc, extraDbc); owner.Close(); Pump();
                 File.WriteAllText(Path.Combine(_output, "extra-report.json"), JsonSerializer.Serialize(new
                 { assemblyPath, assemblySha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(assemblyPath))),
@@ -376,6 +378,16 @@ internal static partial class Program
                 if (scenario.Name == "save-options") WaitForFolderOptions(form);
                 Measurements.Add(new { name = scenario.Name, shownMs = watch.Elapsed.TotalMilliseconds });
                 Capture(form, scenario.Name);
+                if (_checkFields && scenario.Name == "device-filter")
+                {
+                    Field<TabControl>(form, "tabControlMain").SelectedIndex = 1;
+                    Capture(form, "device-filter-unknown");
+                }
+                if (_checkFields && scenario.Name == "save-options")
+                {
+                    ((ComboBox)form.Controls.Find("matrixCsvPeriodMode", true).Single()).SelectedIndex = 3;
+                    Capture(form, "save-options-manual");
+                }
                 if (scenario.Name == "log-inspector")
                 {
                     Field<TextBox>(form, "textBoxSearch").Text = "0008"; Pump();
@@ -795,6 +807,7 @@ internal static partial class Program
         }).ToArray();
         Screens.Add(new { name, path, windowPath = windowCaptureSucceeded ? windowPath : null, width = form.Width, height = form.Height, dpi = form.DeviceDpi, controls });
         File.WriteAllText(Path.Combine(_output, name + ".controls.json"), JsonSerializer.Serialize(controls, Json));
+        if (_checkFields) CheckFields(form, name);
     }
 
     private static void ApplyTheme(string theme)

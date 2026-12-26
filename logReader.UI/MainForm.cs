@@ -46,11 +46,10 @@ namespace logReader.UI
             _displaySettingsStore = displaySettingsStore ?? throw new ArgumentNullException(nameof(displaySettingsStore));
             _displaySettings = _displaySettingsStore.Load();
             ThemeManager.Initialize();
-            ApplyAppearance();
+            Motion.Reduced = _displaySettings.ReduceMotion;
             InitializeComponent();
             Activated += (_, _) =>
             {
-                SyncWindowsTheme();
                 CheckChangedDescription();
                 if (_workspaceReady && !IsBusy) ProbePaths();
             };
@@ -59,26 +58,6 @@ namespace logReader.UI
             UpdateFilterLabel();
             buttonOpenOutput.Visible = false;
             FormClosing += MainForm_FormClosing;
-        }
-
-        private void ApplyAppearance()
-        {
-            Motion.Reduced = _displaySettings.ReduceMotion;
-            SyncWindowsTheme();
-        }
-
-        private void SyncWindowsTheme()
-        {
-            if (!_displaySettings.FollowWindows) return;
-            try
-            {
-                const string key = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-                var mode = Microsoft.Win32.Registry.GetValue(key, "AppsUseLightTheme", 1) is 0
-                    ? ThemeMode.Dark : ThemeMode.Light;
-                if (mode != ThemeManager.Mode) ThemeManager.SetMode(mode, persist: false);
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
-            { System.Diagnostics.Debug.WriteLine(ex.Message); }
         }
 
         private bool IsBusy => _operation != null;
@@ -191,7 +170,7 @@ namespace logReader.UI
                 var normalized = settings.Normalized();
                 _displaySettingsStore.Save(normalized);
                 _displaySettings = normalized;
-                ApplyAppearance();
+                Motion.Reduced = _displaySettings.ReduceMotion;
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

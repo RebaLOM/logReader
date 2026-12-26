@@ -16,44 +16,6 @@ internal static class Design
     internal static Font TitleFont(float size) => new(Face, size, FontStyle.Bold);
 }
 
-// Preserve CheckBox accessibility and Space-key behaviour for binary preferences.
-internal sealed class PreferenceSwitch : CheckBox
-{
-    private readonly Motion _position;
-    public PreferenceSwitch()
-    {
-        DoubleBuffered = true;
-        _position = new Motion(this, Invalidate, MotionCurve.Symmetric);
-        CheckedChanged += (_, _) => _position.Move(Checked ? 1 : 0, 140);
-        Cursor = Cursors.Hand;
-    }
-
-    public override Size GetPreferredSize(Size proposedSize)
-    {
-        Size size = TextRenderer.MeasureText(Text, Font);
-        return new(size.Width + LogicalToDeviceUnits(46), Math.Max(size.Height + 4, LogicalToDeviceUnits(26)));
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        if (SystemInformation.HighContrast) { base.OnPaint(e); return; }
-        var g = e.Graphics;
-        g.Clear(BackColor);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        int D(int n) => LogicalToDeviceUnits(n);
-        var p = ThemeManager.Current;
-        var bounds = new Rectangle(D(2), (Height - D(18)) / 2, D(32), D(18));
-        using var shape = UiPaint.Rounded(bounds, bounds.Height / 2);
-        using var track = new SolidBrush(UiPaint.Blend(p.Muted, p.Accent, _position.Value));
-        g.FillPath(track, shape);
-        using var knob = new SolidBrush(UiPaint.Blend(Color.White, p.AccentText, _position.Value));
-        g.FillEllipse(knob, bounds.Left + D(2) + D(14) * _position.Value, bounds.Top + D(2), D(14), D(14));
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(D(39), 0, Math.Max(0, Width - D(39)), Height),
-            Enabled ? p.Text : p.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-        if (Focused) ControlPaint.DrawFocusRectangle(g, ClientRectangle, p.Text, BackColor);
-    }
-}
-
 internal static class ActionIcons
 {
     // Do not trade a caption for a glyph when a dialog has a narrow action row.

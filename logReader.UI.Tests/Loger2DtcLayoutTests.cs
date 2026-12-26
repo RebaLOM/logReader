@@ -352,7 +352,8 @@ public sealed class Loger2DtcLayoutTests
         single.Checked = false;
         Assert.Equal("DTC3" + Environment.NewLine + "523.2", Find(form, "dtcPreview3").Text);
         AssertVisibleBounds(Find(form, "dtcPreview6"));
-        ((CheckBox)Find(form, "reduceMotion")).Checked = true;
+        Assert.Empty(form.Controls.Find("followWindows", true));
+        Assert.IsType<CheckBox>(Find(form, "reduceMotion")).Checked = true;
         ((Button)form.AcceptButton!).PerformClick();
         Assert.True(form.SelectedSettings.ReduceMotion);
         var previous = Motion.Reduced;

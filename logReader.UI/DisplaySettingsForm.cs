@@ -114,17 +114,12 @@ internal sealed class DisplaySettingsForm : Form
         singleColumn.CheckedChanged += (_, _) => Preview();
         Preview();
         root.Controls.Add(preview, 0, 4);
-        var appearance = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Top, Margin = new Padding(0,0,0,16) };
-        CheckBox Option(string name, string title, bool value)
+        var motion = new CheckBox
         {
-            var option = new PreferenceSwitch { Name = name, Text = title, AutoSize = true, Checked = value,
-                Tag = "background", Margin = new Padding(0,4,16,4) };
-            appearance.Controls.Add(option);
-            return option;
-        }
-        var system = Option("followWindows", "Тема Windows", SelectedSettings.FollowWindows);
-        var motion = Option("reduceMotion", "Отключить анимации", SelectedSettings.ReduceMotion);
-        root.Controls.Add(appearance, 0, 5);
+            Name = "reduceMotion", Text = "Отключить анимации", AutoSize = true,
+            Checked = SelectedSettings.ReduceMotion, Tag = "background", Margin = new Padding(0, 4, 0, 16)
+        };
+        root.Controls.Add(motion, 0, 5);
 
         var buttons = new FlowLayoutPanel
         {
@@ -157,7 +152,7 @@ internal sealed class DisplaySettingsForm : Form
         };
         ok.Click += (_, _) => SelectedSettings = SelectedSettings with
         {
-            FollowWindows = system.Checked, ReduceMotion = motion.Checked,
+            ReduceMotion = motion.Checked,
             SingleDtcColumn = singleColumn.Checked,
             DtcFormat = format.SelectedIndex == 1 ? DtcDisplayFormat.Detailed : DtcDisplayFormat.Compact
         };

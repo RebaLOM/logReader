@@ -154,8 +154,11 @@ namespace logReader.UI
                 if (header != IntPtr.Zero)
                     SetWindowTheme(header, dark ? "DarkMode_ItemsView" : null, null);
             }
-            RedrawWindow(handle, IntPtr.Zero, IntPtr.Zero, RdwFrame | RdwInvalidate);
+            InvalidateFrame(handle);
         }
+
+        internal static void InvalidateFrame(IntPtr handle) =>
+            RedrawWindow(handle, IntPtr.Zero, IntPtr.Zero, RdwFrame | RdwInvalidate);
 
         private static void StyleNativeScrollbars(Control control, ControlState state)
         {
@@ -220,18 +223,19 @@ namespace logReader.UI
                 case Button button: StyleButton(button, tag == "primary"); break;
                 case TextBox text:
                     text.BackColor = text.ReadOnly ? p.SurfaceAlt : p.Surface;
+                    if (text.Parent is UpDownBase) break;
                     text.BorderStyle = BorderStyle.FixedSingle;
-                    if (!state.Hooked && !text.Multiline && !text.ReadOnly && text.Parent != null)
-                    {
-                        state.Hooked = true;
-                        UiPaint.FocusLine(text, text.Parent);
-                    }
+                    if (!text.ReadOnly) UiPaint.AttachField(text);
+                    break;
+                case UpDownBase spinner:
+                    spinner.BorderStyle = BorderStyle.FixedSingle;
+                    UiPaint.AttachField(spinner);
                     break;
                 case RichTextBox rich:
                     rich.BorderStyle = BorderStyle.None;
                     break;
                 case ComboBox combo:
-                    if (!state.Hooked && combo.Parent != null) UiPaint.FocusLine(combo, combo.Parent);
+                    UiPaint.AttachField(combo);
                     combo.FlatStyle = Mode == ThemeMode.Light ? FlatStyle.Standard : FlatStyle.Flat;
                     combo.BackColor = Mode == ThemeMode.Light ? p.SurfaceAlt : p.Surface;
                     if (combo.DropDownStyle == ComboBoxStyle.DropDownList)
@@ -243,7 +247,7 @@ namespace logReader.UI
                 case CheckBox check:
                     check.FlatStyle = FlatStyle.Flat;
                     if (check.Tag == null && check.Parent != null) check.BackColor = check.Parent.BackColor;
-                    if (!state.Hooked && check is not PreferenceSwitch) { state.Hooked = true; UiPaint.AttachCheck(check); }
+                    if (!state.Hooked) { state.Hooked = true; UiPaint.AttachCheck(check); }
                     break;
                 case RadioButton radio when radio.Parent is OutputFormatPicker:
                     OutputFormatPicker.Style(radio);
@@ -417,7 +421,7 @@ namespace logReader.UI
                 TextRenderer.DrawText(e.Graphics, text, combo.Font, Rectangle.Inflate(e.Bounds, -4, 0),
                     combo.Enabled ? Current.Text : Current.Muted,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-                if ((e.State & DrawItemState.Focus) != 0)
+                if ((!edit || SystemInformation.HighContrast) && (e.State & DrawItemState.Focus) != 0)
                     ControlPaint.DrawFocusRectangle(e.Graphics, e.Bounds, Current.Accent, Current.Surface);
             };
         }

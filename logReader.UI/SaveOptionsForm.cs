@@ -198,7 +198,7 @@ namespace logReader.UI
             };
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, 194));
-            body.RowStyles.Add(new RowStyle(SizeType.Absolute, 140));
+            body.RowStyles.Add(new RowStyle(SizeType.Absolute, 152));
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, 220));
             body.RowStyles.Add(new RowStyle(SizeType.Absolute, 220));
             body.Controls.Add(topCards, 0, 0);
@@ -255,7 +255,7 @@ namespace logReader.UI
                 try
                 {
                     body.RowStyles[1].Height = _formatPicker.SelectedIndex == 2
-                        ? LogicalToDeviceUnits(140) : LogicalToDeviceUnits(90);
+                        ? LogicalToDeviceUnits(152) : LogicalToDeviceUnits(90);
                     int height = body.Padding.Vertical + (int)Math.Ceiling(body.RowStyles.Cast<RowStyle>().Sum(row => row.Height));
                     // Let the scroll panel move this fixed-size child. AutoSize
                     // constraints and a right anchor can cancel native scrolling

@@ -171,15 +171,11 @@ internal static class UiPaint
         control.Resize += (_, _) => InvalidateRoundedEdges(control, ref previous);
     }
 
-    private sealed class FieldState { internal bool Error; }
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, FieldState> Fields = new();
-    public static void SetIssue(TextBox field, bool error)
-    {
-        var state = Fields.GetOrCreateValue(field);
-        if (state.Error == error) return;
-        state.Error = error;
-        field.Parent?.Invalidate(Rectangle.Inflate(field.Bounds, 3, 3));
-    }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, FocusFrame> Fields = new();
+
+    internal static FocusFrame AttachField(Control field) => Fields.GetValue(field, static c => new FocusFrame(c));
+
+    public static void SetIssue(TextBox field, bool error) => AttachField(field).Error = error;
 
     internal static void FocusIssue(TextBox field)
     {
@@ -195,25 +191,6 @@ internal static class UiPaint
             changed.TextChanged -= ClearIssue;
             SetIssue(changed, false);
         }
-    }
-
-    internal static void FocusLine(Control field, Control panel)
-    {
-        Rectangle Region() => Rectangle.Inflate(field.Bounds, panel.LogicalToDeviceUnits(3), panel.LogicalToDeviceUnits(3));
-        var line = new Motion(field, () => panel.Invalidate(Region()));
-        field.GotFocus += (_, _) => line.Move(1, 120);
-        field.LostFocus += (_, _) => line.Move(0, 100);
-        panel.Paint += (_, e) =>
-        {
-            bool error = Fields.GetOrCreateValue(field).Error;
-            if ((!error && line.Value <= 0) || !field.Visible || field.Parent != panel || !e.ClipRectangle.IntersectsWith(Region())) return;
-            var p = ThemeManager.Current;
-            int edge = panel.LogicalToDeviceUnits(2);
-            using var pen = new Pen(error ? p.Invalid : Blend(panel.BackColor, p.Focus, line.Value), edge);
-            var bounds = Rectangle.Inflate(field.Bounds, edge / 2, edge / 2);
-            using var outline = Rounded(bounds, panel.LogicalToDeviceUnits(Design.FieldRadius));
-            e.Graphics.DrawPath(pen, outline);
-        };
     }
 
     internal static void AttachCheck(CheckBox check)
